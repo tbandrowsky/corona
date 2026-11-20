@@ -7347,7 +7347,8 @@ grant_type=authorization_code
 		/// Fails without changing anything if the balance would go below zero.
 		/// </summary>
 		bool zenny_adjust(const std::string& _user_name, int64_t _amount, const std::string& _reason,
-			const std::string& _reference, const std::string& _posted_by, int64_t& _balance_after, std::string& _error)
+			const std::string& _reference, const std::string& _posted_by, int64_t& _balance_after, std::string& _error,
+			bool _allow_negative = false)
 		{
 			scope_lock zl(zenny_section);
 
@@ -7359,7 +7360,7 @@ grant_type=authorization_code
 			json user = cached.clone();
 			int64_t balance = user["zenny_balance"].as_int64_t();
 			int64_t new_balance = balance + _amount;
-			if (new_balance < 0) {
+			if (new_balance < 0 and not _allow_negative) {
 				_error = std::format("Not enough zennies: balance {0}, needs {1}", balance, -_amount);
 				_balance_after = balance;
 				return false;
@@ -7670,7 +7671,8 @@ grant_type=authorization_code
 				return true;
 			}
 			std::string status = purchase["status"].as_string();
-			if (status == "completed" or status == "failed") {
+			// only purchases that were never credited can be credited
+			if (status != "created" and status != "pending") {
 				_message = "Purchase already " + status;
 				return true;
 			}
@@ -7908,6 +7910,97 @@ grant_type=authorization_code
 		}
 
 		/// <summary>
+		/// Refunds and chargebacks.  Confirms with PayPal that the capture is REFUNDED, then takes the
+		/// purchased zennies back once, even if that drives the balance negative (a negative balance
+		/// can't spend).  Partial refunds are marked "review" and nothing is taken.
+		/// Returns false only for failures worth retrying.
+		/// </summary>
+		bool process_paypal_reversal(const std::string& _capture_id, const std::string& _event_type, std::string& _message)
+		{
+			scope_lock lock(paypal_section);
+			json_parser jp;
+
+			json purchase = find_zenny_purchase("paypal_capture_id", _capture_id);
+			if (not purchase.object()) {
+				_message = "No purchase for that capture on this server";
+				return true;
+			}
+			std::string status = purchase["status"].as_string();
+			if (status == "reversed" or status == "refunded") {
+				_message = "Purchase already " + status;
+				return true;
+			}
+
+			int http_status = 0;
+			std::string error;
+			json capture = paypal_call("GET", "/v2/payments/captures/" + _capture_id, jp.create_object(), "", http_status, error);
+			if (http_status < 200 or http_status > 299) {
+				_message = error;
+				return false;
+			}
+
+			std::string capture_status = capture["status"].as_string();
+			if (capture_status == "PARTIALLY_REFUNDED") {
+				// zennies stay credited; a later full refund still takes them back
+				if (status == "completed")
+					update_zenny_purchase(purchase, R"({"status":"partially_refunded"})"_jobject);
+				_message = "Partial refund; zennies left in place, needs review";
+				system_monitoring_interface::active_mon->log_warning(std::format("Partial refund on capture {0}", _capture_id), __FILE__, __LINE__);
+				return true;
+			}
+			if (capture_status != "REFUNDED") {
+				// the event isn't backed by PayPal's own record of the capture
+				_message = "Capture is " + capture_status + "; nothing taken back";
+				system_monitoring_interface::active_mon->log_warning(std::format("{0} for capture {1} but PayPal shows {2}", _event_type, _capture_id, capture_status), __FILE__, __LINE__);
+				return true;
+			}
+
+			std::string new_status = _event_type == "PAYMENT.CAPTURE.REVERSED" ? "reversed" : "refunded";
+
+			if (status == "completed" or status == "partially_refunded") {
+				int64_t balance_after = 0;
+				std::string zenny_error;
+				std::string user_name = purchase[user_name_field].as_string();
+				int64_t zennies = purchase["zennies"].as_int64_t();
+				if (not zenny_adjust(user_name, -zennies, new_status == "reversed" ? "chargeback" : "refund",
+					"paypal:" + _capture_id, "paypal", balance_after, zenny_error, true)) {
+					_message = "Could not take zennies back yet: " + zenny_error;
+					return false;
+				}
+				_message = std::format("Took back {0} zennies, balance now {1}", zennies, balance_after);
+			}
+			else {
+				_message = "Purchase was never credited; marked " + new_status;
+			}
+
+			json changes = jp.create_object();
+			changes.put_member("status", new_status);
+			update_zenny_purchase(purchase, changes);
+			return true;
+		}
+
+		static std::string capture_id_from_refund_resource(json& _resource)
+		{
+			// a refund / reversal resource links "up" to its capture: .../v2/payments/captures/<id>
+			json links = _resource["links"];
+			if (links.array()) {
+				for (int i = 0; i < links.size(); i++) {
+					json l = links.get_element(i);
+					std::string href = l["href"].as_string();
+					auto at = href.find("/captures/");
+					if (l["rel"].as_string() == "up" and at != std::string::npos) {
+						std::string id = href.substr(at + 10);
+						auto slash = id.find('/');
+						if (slash != std::string::npos)
+							id = id.substr(0, slash);
+						return id;
+					}
+				}
+			}
+			return "";
+		}
+
+		/// <summary>
 		/// paypal/webhook/.  _request is { "event": the parsed body, "headers": { paypal header name (lower case): value } }.
 		/// Returns { success, retry }: retry true means answer non-2xx so PayPal sends it again.
 		/// </summary>
@@ -7949,6 +8042,21 @@ grant_type=authorization_code
 					result.put_member(message_field, std::string("signature not verified"));
 					return result;
 				}
+			}
+
+			if (event_type == "PAYMENT.CAPTURE.REVERSED" or event_type == "PAYMENT.CAPTURE.REFUNDED") {
+				std::string capture_id = capture_id_from_refund_resource(resource);
+				if (capture_id.empty() and event["resource_type"].as_string() == "capture")
+					capture_id = resource["id"].as_string();
+				if (capture_id.empty()) {
+					result.put_member(message_field, "no capture id in " + event_type);
+					return result;
+				}
+				std::string message;
+				bool done = process_paypal_reversal(capture_id, event_type, message);
+				result.put_member(message_field, message);
+				result.put_member("retry", not done);
+				return result;
 			}
 
 			std::string order_id;
