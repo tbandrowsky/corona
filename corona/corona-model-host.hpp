@@ -15,6 +15,12 @@
 	    (start, on_message, tick, get_state, stop) is made under the run's lock,
 	    so a model_instance doesn't have to be thread safe
 
+	A model is the thing you design (a sys_model pointing at a game definition object).
+	Starting it is renting it: the server copies the definition into a new instance object
+	owned by the run, and the model_instance plays against that copy.  save() is called
+	every save_seconds and when the run stops, and what it returns is written back to the
+	instance object, so the rented copy keeps its progress.
+
 	Players are identified by player_key: the login that sent the message (taken from
 	the token by the server, so it can't be spoofed) plus the input device the client
 	says it came from (keyboard, gamepad0..gamepad3).  One family login can seat several
@@ -57,8 +63,9 @@ namespace corona
 	public:
 		virtual ~model_instance() = default;
 
-		// called once, before any message.  _model is the sys_model, _run the sys_model_run.
-		virtual void start(json _model, json _run) { }
+		// called once, before any message.  _model is the sys_model, _run the sys_model_run,
+		// _instance the rented copy of the game definition (empty if the model has none).
+		virtual void start(json _model, json _run, json _instance) { }
 
 		// one input event from one player
 		virtual void on_message(const player_key& _player, json _message) = 0;
@@ -69,7 +76,11 @@ namespace corona
 		// a snapshot for clients; called after messages and from status requests
 		virtual json get_state() = 0;
 
-		// called once when the run stops
+		// what to write back to the instance object; an empty object means nothing to save.
+		// Keep object_id on child objects you loaded, or they are saved as new children.
+		virtual json save() { json_parser jp; return jp.create_object(); }
+
+		// called once when the run stops, after the final save()
 		virtual void stop() { }
 	};
 
@@ -90,7 +101,7 @@ namespace corona
 
 	public:
 
-		virtual void start(json _model, json _run) override
+		virtual void start(json _model, json _run, json _instance) override
 		{
 			players = jp.create_object();
 			recent = jp.create_array();
@@ -143,7 +154,13 @@ namespace corona
 		std::string model_name;
 		std::string team_name;
 		std::string started_by;
+		std::string instance_class_name;
+		int64_t instance_object_id = 0;
 		double tick_seconds = 0.05;
+		double save_seconds = 60.0;
+
+		// writes save() output back to the instance object; set by the host
+		std::function<void(model_run&, json)> saver;
 
 		std::shared_ptr<model_instance> instance;
 
@@ -163,6 +180,7 @@ namespace corona
 		std::vector<std::pair<player_key, json>> inbox;
 		timer clock;
 		std::atomic<double> last_tick_elapsed{ 0.0 };
+		double last_save_elapsed = 0.0;
 		bool started = false;
 
 	public:
@@ -254,8 +272,10 @@ namespace corona
 				return;
 
 			if (stopping.load()) {
-				if (started)
+				if (started) {
+					save_now();
 					instance->stop();
+				}
 				stopped = true;
 				return;
 			}
@@ -276,17 +296,38 @@ namespace corona
 				last_tick_elapsed = now;
 				instance->tick(delta, now);
 			}
+
+			if (save_seconds > 0 and now - last_save_elapsed >= save_seconds) {
+				last_save_elapsed = now;
+				save_now();
+			}
+		}
+
+		// under run_lock
+		void save_now()
+		{
+			if (not saver or instance_object_id == 0)
+				return;
+			try {
+				json data = instance->save();
+				if (data.object() and data.size() > 0)
+					saver(*this, data);
+			}
+			catch (std::exception& exc) {
+				system_monitoring_interface::active_mon->log_warning(std::format("model run {0} save: {1}", run_key, exc.what()), __FILE__, __LINE__);
+			}
 		}
 
 	public:
 
 		// called once, on the caller's thread, before the run is registered
-		void begin(json _model, json _run)
+		void begin(json _model, json _run, json _instance)
 		{
 			scope_lock lock(run_lock);
-			instance->start(_model, _run);
+			instance->start(_model, _run, _instance);
 			started = true;
 			last_tick_elapsed = clock.get_elapsed_seconds_total();
+			last_save_elapsed = last_tick_elapsed.load();
 		}
 	};
 
@@ -295,6 +336,7 @@ namespace corona
 		lockable host_lock;
 		std::map<std::string, model_instance_factory> factories;
 		std::map<std::string, std::shared_ptr<model_run>> runs;
+		std::function<void(model_run&, json)> saver;
 
 		std::thread scheduler;
 		std::atomic<bool> scheduler_running{ false };
@@ -357,6 +399,12 @@ namespace corona
 			factories.insert_or_assign(_model_type, _factory);
 		}
 
+		void set_saver(std::function<void(model_run&, json)> _saver)
+		{
+			scope_lock lock(host_lock);
+			saver = _saver;
+		}
+
 		bool has_model_type(const std::string& _model_type)
 		{
 			scope_lock lock(host_lock);
@@ -364,7 +412,7 @@ namespace corona
 		}
 
 		// creates, starts and registers a run.  Returns nullptr and sets _error on failure.
-		std::shared_ptr<model_run> start_run(const std::string& _model_type, json _model, json _run,
+		std::shared_ptr<model_run> start_run(const std::string& _model_type, json _model, json _run, json _instance,
 			const std::string& _run_key, const std::string& _team_name, const std::string& _started_by,
 			double _tick_seconds, std::string& _error)
 		{
@@ -374,8 +422,10 @@ namespace corona
 			}
 
 			model_instance_factory factory;
+			std::function<void(model_run&, json)> run_saver;
 			{
 				scope_lock lock(host_lock);
+				run_saver = saver;
 				auto f = factories.find(_model_type);
 				if (f == factories.end()) {
 					_error = "Unknown model type '" + _model_type + "'";
@@ -390,6 +440,9 @@ namespace corona
 			run->team_name = _team_name;
 			run->started_by = _started_by;
 			run->tick_seconds = _tick_seconds > 0.001 ? _tick_seconds : 0.05;
+			run->instance_class_name = _run["instance_class_name"].as_string();
+			run->instance_object_id = _run["instance_object_id"].as_int64_t();
+			run->saver = run_saver;
 
 			try {
 				run->instance = factory(_model, _run);
@@ -397,7 +450,7 @@ namespace corona
 					_error = "Model type '" + _model_type + "' did not create an instance";
 					return nullptr;
 				}
-				run->begin(_model, _run);
+				run->begin(_model, _run, _instance);
 			}
 			catch (std::exception& exc) {
 				_error = std::format("Model failed to start: {0}", exc.what());

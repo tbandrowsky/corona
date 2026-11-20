@@ -1659,9 +1659,12 @@ namespace corona
 				"field_name:" : "tick_ms",
 				"field_type" : "int64",
 				"label":"Tick Milliseconds"
-			}
+			},
+			"game_class_name" :  { "field_name:" : "game_class_name", "field_type" : "string", "label":"Game Class" },
+			"game_object_id" :  { "field_name:" : "game_object_id", "field_type" : "int64", "label":"Game Object Id" },
+			"instance_class_name" :  { "field_name:" : "instance_class_name", "field_type" : "string", "label":"Instance Class" }
 	},
-	"field_order" : ["model_name", "model_description", "model_type", "start_cost", "tick_ms"],
+	"field_order" : ["model_name", "model_description", "model_type", "start_cost", "tick_ms", "game_class_name", "game_object_id", "instance_class_name"],
 	"indexes" : {
         "sys_model_name": {
           "index_keys": [ "model_name" ]
@@ -1722,9 +1725,11 @@ namespace corona
 			"stopped" :  { "field_name:" : "stopped", "field_type" : "datetime", "label":"Stopped" },
 			"stopped_by" :  { "field_name:" : "stopped_by", "field_type" : "string", "label":"Stopped By" },
 			"stop_reason" :  { "field_name:" : "stop_reason", "field_type" : "string", "label":"Stop Reason" },
-			"zennies_spent" :  { "field_name:" : "zennies_spent", "field_type" : "int64", "label":"Zennies Spent" }
+			"zennies_spent" :  { "field_name:" : "zennies_spent", "field_type" : "int64", "label":"Zennies Spent" },
+			"instance_class_name" :  { "field_name:" : "instance_class_name", "field_type" : "string", "label":"Instance Class" },
+			"instance_object_id" :  { "field_name:" : "instance_object_id", "field_type" : "int64", "label":"Instance Object Id" }
 	},
-	"field_order" : ["model_name", "model_description", "run_name", "run_description", "run_key", "team_name", "started_by", "status", "started", "stopped", "stopped_by", "stop_reason", "zennies_spent"],
+	"field_order" : ["model_name", "model_description", "run_name", "run_description", "run_key", "team_name", "started_by", "status", "started", "stopped", "stopped_by", "stop_reason", "zennies_spent", "instance_class_name", "instance_object_id"],
 	"indexes" : {
         "sys_model_run_name": {
           "index_keys": [ "run_name" ]
@@ -8185,6 +8190,66 @@ grant_type=authorization_code
 			update_model_run(_run_record, changes);
 		}
 
+		/// <summary>
+		/// Renting: copies the model's game definition (with its children) into a new object of
+		/// instance_class_name (or the definition's own class) and loads it back.
+		/// Returns an empty object if the model has no definition; sets _error if the copy fails.
+		/// </summary>
+		json create_rental_copy(json& _model, int64_t& _instance_object_id, std::string& _instance_class_name, std::string& _error)
+		{
+			json_parser jp;
+			_instance_object_id = 0;
+			std::string game_class = _model["game_class_name"].as_string();
+			int64_t game_id = _model["game_object_id"].as_int64_t();
+			if (game_class.empty() or game_id <= 0)
+				return jp.create_object();
+
+			_instance_class_name = _model["instance_class_name"].as_string();
+
+			json plan = jp.create_object();
+			json from = jp.create_object();
+			from.put_member(class_name_field, game_class);
+			from.put_member_i64(object_id_field, game_id);
+			json to = jp.create_object();
+			to.put_member(class_name_field, _instance_class_name.empty() ? game_class : _instance_class_name);
+			plan.put_member("from", from);
+			plan.put_member("to", to);
+			if (not _instance_class_name.empty()) {
+				json transform = jp.create_object();
+				transform.put_member(class_name_field, _instance_class_name);
+				plan.put_member("transform", transform);
+			}
+
+			json copied = copy_object(create_system_request(plan, default_user));
+			json created = copied[data_field];
+			_instance_object_id = created.object() ? created[object_id_field].as_int64_t() : 0;
+			if (not copied[success_field].as_bool() or _instance_object_id <= 0) {
+				_error = "Could not copy the game definition: " + copied[message_field].as_string();
+				_instance_object_id = 0;
+				return jp.create_object();
+			}
+			_instance_class_name = created[class_name_field].as_string();
+
+			json key = jp.create_object();
+			key.put_member(class_name_field, _instance_class_name);
+			key.put_member_i64(object_id_field, _instance_object_id);
+			json loaded = select_object(key, true, get_system_permission()).get_first_element();
+			return loaded.object() ? loaded : created;
+		}
+
+		void install_model_saver()
+		{
+			models.set_saver([this](model_run& _run, json _data) {
+				json saved = _data.clone();
+				saved.put_member(class_name_field, _run.instance_class_name);
+				saved.put_member_i64(object_id_field, _run.instance_object_id);
+				json result = put_object(create_system_request(saved, default_user));
+				if (not result[success_field].as_bool()) {
+					system_monitoring_interface::active_mon->log_warning(std::format("Could not save model run {0} to {1} {2}", _run.run_key, _run.instance_class_name, _run.instance_object_id), __FILE__, __LINE__);
+				}
+			});
+		}
+
 		// may this user act in this team?  current team, home team, or any team in allowed_teams
 		bool user_in_team(const std::string& _user_name, const std::string& _team_name)
 		{
@@ -8248,9 +8313,16 @@ grant_type=authorization_code
 					return team_call_response(_request, false, spend_error, jp.create_object(), method_timer);
 			}
 
+			std::string start_error;
+			int64_t instance_object_id = 0;
+			std::string instance_class_name;
+			json instance = create_rental_copy(model, instance_object_id, instance_class_name, start_error);
+
 			json run_record = jp.create_object();
 			run_record.put_member(class_name_field, std::string("sys_model_run"));
 			run_record.put_member("model_name", model_name);
+			run_record.put_member("instance_class_name", instance_class_name);
+			run_record.put_member_i64("instance_object_id", instance_object_id);
 			run_record.put_member("model_description", model["model_description"].as_string());
 			run_record.put_member("run_name", run_name);
 			run_record.put_member("run_description", _request["run_description"].as_string());
@@ -8262,10 +8334,13 @@ grant_type=authorization_code
 			run_record.put_member_i64("zennies_spent", cost);
 			json put_result = put_object(create_system_request(run_record, default_user));
 
-			std::string start_error;
 			std::shared_ptr<model_run> run;
-			if (put_result[success_field].as_bool()) {
-				run = models.start_run(model_type, model, run_record, run_key, team_name, user_name, (double)tick_ms / 1000.0, start_error);
+			if (not start_error.empty()) {
+				// the rental copy failed; fall through to the refund
+			}
+			else if (put_result[success_field].as_bool()) {
+				install_model_saver();
+				run = models.start_run(model_type, model, run_record, instance, run_key, team_name, user_name, (double)tick_ms / 1000.0, start_error);
 			}
 			else {
 				start_error = "Could not create the run record";
@@ -8293,6 +8368,8 @@ grant_type=authorization_code
 			data.put_member("team_name", team_name);
 			data.put_member_i64("zennies_spent", cost);
 			data.put_member_i64("zenny_balance", balance_after);
+			data.put_member("instance_class_name", instance_class_name);
+			data.put_member_i64("instance_object_id", instance_object_id);
 			data.put_member("state", run->get_state());
 			return team_call_response(_request, true, "Started " + run_name, data, method_timer);
 		}
@@ -9654,6 +9731,35 @@ grant_type=authorization_code
 			return response;
 		}
 
+		/// <summary>
+		/// put_object answers with data: { class_name: [ { success, message, data: saved object }, ... ] }.
+		/// Returns the first saved object of _class_name (or of any class if there is none), object_id included.
+		/// </summary>
+		json first_put_object(json _put_result, const std::string& _class_name)
+		{
+			json_parser jp;
+			json data = _put_result[data_field];
+			if (not data.object())
+				return jp.create_object();
+			json list = data[_class_name];
+			if (not list.array() or list.size() == 0) {
+				for (auto member : data.get_members()) {
+					json candidate(member.second);
+					if (candidate.array() and candidate.size() > 0) {
+						list = candidate;
+						break;
+					}
+				}
+			}
+			if (list.array() and list.size() > 0) {
+				json first = list.get_element(0);
+				json saved = first[data_field];
+				if (saved.object())
+					return saved;
+			}
+			return jp.create_object();
+		}
+
 		virtual json copy_object(json copy_request)
 		{
 			progress_fence progress(&calls_in_progress);
@@ -9743,7 +9849,7 @@ grant_type=authorization_code
 					if (not transform_class.empty()) {
 						// so we create a new object of the class
 						json transform_key = transform_spec.extract({ class_name_field });
-						json cor = create_request(user_name, auth_general, transform_spec);
+						json cor = create_request(user_name, user_auth, transform_spec);
 						json new_object_result = create_object(cor);
 
 						// then we can copy the fields over
@@ -9757,14 +9863,25 @@ grant_type=authorization_code
 							}
 						}
 					}
+					else {
+						// no transform: the copy is the source object itself (ids already removed)
+						new_object = source_object;
+					}
 
                     // ok, two cases.  Either the destination is a new object, in which case we just put the new object there, or the destination is an existing object, in which case we need to merge the new object into the existing one.  We can tell which case it is by whether the dest_path is empty or not.  If it's empty, then we are putting the new object at the destination key.  If it's not empty, then we are merging into an existing object.
 					// or, the destionation is a member of an existing object.
 
 					if (dest_key["object_id"].as_int64_t() == 0)
 					{
-						json por = create_request(user_name, auth_general, new_object);
-						response = put_object(por);
+						json por = create_request(user_name, user_auth, new_object);
+						json put_result = put_object(por);
+						json created = first_put_object(put_result, new_object[class_name_field].as_string());
+						if (put_result[success_field].as_bool() and created.object() and created[object_id_field].as_int64_t() > 0) {
+							response = create_response(copy_request, true, "Copied", created, errors, method_timer.get_elapsed_seconds());
+						}
+						else {
+							response = put_result;
+						}
 					}
 					else 
 					{
@@ -9787,7 +9904,7 @@ grant_type=authorization_code
 							{
 								target.put_member(name, new_object);
 							}
-							json por = create_request(user_name, auth_general, update_obj);
+							json por = create_request(user_name, user_auth, update_obj);
 							response = put_object(por);
 						}
 						else 
