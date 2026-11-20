@@ -2034,6 +2034,7 @@ namespace corona
 
 			bool active;
 			player_input input_device;	
+			std::string login_name;		// the login this player plays under (one login, up to four pads)
 
 			player() {
 				class_name = "player";
@@ -2046,11 +2047,15 @@ namespace corona
 			virtual void get_json(json& _dest)
 			{
 				actor::get_json(_dest);
+				_dest.put_member("login_name", login_name);
+				_dest.put_member_i64("input_device", (int64_t)input_device);
 			}
 
 			virtual void put_json(json& _src)
 			{
 				actor::put_json(_src);
+				login_name = _src["login_name"].as_string();
+				input_device = (player_input)_src["input_device"].as_int64_t();
 			}
 		};
 
@@ -2075,6 +2080,40 @@ namespace corona
 				actor::put_json(_src);
 			}
 		};
+
+        /// <summary>
+        /// Makes a new piece for a model run: saves a new object of _class_name as the run's user
+        /// (so it has a real object_id and a unique to_reference), then builds the C++ piece for it.
+        /// </summary>
+        static std::shared_ptr<piece> create_saved_piece(model_context& _ctx, const std::string& _class_name, json _initial = json())
+        {
+            if (not _ctx.db) {
+                system_monitoring_interface::active_mon->log_warning("create_saved_piece: no database in the model context", __FILE__, __LINE__);
+                return nullptr;
+            }
+            std::string error;
+            json saved = _ctx.db->create_saved_object(_ctx.user_name, _class_name, _initial, error);
+            if (not saved.object()) {
+                system_monitoring_interface::active_mon->log_warning(error, __FILE__, __LINE__);
+                return nullptr;
+            }
+            auto p = _ctx.db->construct_as<piece>(saved);
+            if (p) {
+                p->db = _ctx.db;
+                p->put_json(saved);
+            }
+            return p;
+        }
+
+        // the input_device strings used by model/send_message
+        static player_input to_player_input(const std::string& _device)
+        {
+            if (_device == "gamepad0") return player_input::input_gamepad0;
+            if (_device == "gamepad1") return player_input::input_gamepad1;
+            if (_device == "gamepad2") return player_input::input_gamepad2;
+            if (_device == "gamepad3") return player_input::input_gamepad3;
+            return player_input::input_keymouse;
+        }
 
         class set : public corona_object
 		{
@@ -2185,6 +2224,8 @@ namespace corona
 
 				current = std::make_shared<piece_list>();
                 start = std::make_shared<piece_list>();
+				current->db = db;
+				start->db = db;
 
                 json jcontents = _src["contents"];
 				if (jcontents.array()) {
@@ -2192,6 +2233,7 @@ namespace corona
 						json j = jcontents.get_element(i);
 						if (j.object()) {
 							auto pl = std::make_shared<piece_list>();
+							pl->db = db;
 							pl->put_json(j);
                             if (pl->state == "start") {
 								start = pl;
@@ -2204,7 +2246,9 @@ namespace corona
 				}
 			}
 
-			virtual void construct()
+			// builds the current pieces from the tile map and the start pieces.
+			// New pieces are saved as the run's user, so each gets its own object_id.
+			virtual void construct(model_context& _ctx)
 			{
                 current->pieces.clear();
 
@@ -2222,9 +2266,7 @@ namespace corona
 							if (tile_codes.find(pa) != tile_codes.end()) {
 								auto& pc = tile_codes[pa];
 
-								json result  = db->create_object();
-								
-								auto p = _gbus.create_piece_of_type(pc.piece_type);
+								auto p = create_saved_piece(_ctx, pc.piece_type);
 								if (p) {
 									p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
 									p->size = tile_size;
@@ -2234,7 +2276,7 @@ namespace corona
 							}
                             else 
 							{
-								auto p = _gbus.create_piece_of_type(pa);
+								auto p = create_saved_piece(_ctx, pa);
 								if (p) {
 									p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
 									p->size = tile_size;
@@ -2244,7 +2286,7 @@ namespace corona
 							}
 							icurrent = DirectX::XMVectorAdd(icurrent, icol);							
 						}
-                        DirectX::XMVectorSetX(icurrent, 0.0f);
+                        icurrent = DirectX::XMVectorSetX(icurrent, 0.0f);
 						icurrent = DirectX::XMVectorAdd(icurrent, irow);
 					}
 				}
@@ -2356,7 +2398,7 @@ namespace corona
 			}
 
 
-			virtual void create_stage() = 0;
+			virtual void create_stage(model_context& _ctx) = 0;
 			virtual void create_assets(direct2dContext& _src) = 0;
 			virtual	void draw(direct2dContext& _src) = 0;
 
@@ -2369,12 +2411,25 @@ namespace corona
 
 		public:
 
-			top_down_adventure(json& _src) : adventure_base(_bus, _src)
+			top_down_adventure(json& _src, corona_database* _db = nullptr) : adventure_base(_src)
 			{
 				class_name = "top_down_adventure";
 				instance = corona_instance::local;
+				db = _db;
 				init();
 				put_json(_src);
+			}
+
+			// the run's context; set by top_down_adventure_model before create_stage
+			model_context context;
+
+			// one action from one player: up, down, left, right, fire, use, start, next, previous
+			void handle_input(const std::string& _login_name, player_input _input_device, const std::string& _action);
+
+			// advance the simulation by the time since the last step
+			void step()
+			{
+				execute(nullptr, 0, TRUE);
 			}
 
 			top_down_adventure(const top_down_adventure& _src) = default;
@@ -2414,7 +2469,7 @@ namespace corona
 			virtual std::shared_ptr<corona_object_interface> get_piece(object_reference& _reference, bool include_children);
             
 
-			void create_stage();
+			void create_stage(model_context& _ctx);
 			void create_assets(direct2dContext& _src);
 			void draw(direct2dContext& _src);
 
@@ -2446,6 +2501,8 @@ namespace corona
 
 			DirectX::XMVECTOR zero_vector = {};
 
+			// login of the input being handled; find_player binds players to (login, device)
+			std::string current_login;
 			std::shared_ptr<player> find_player(player_input input_device);
 
 			// This has to be const because we want the assertion that this doesn't modify the map or the pieces,
@@ -2514,8 +2571,9 @@ namespace corona
 				auto ccr = bus->copy_object(instance, copy_plan);
 				if (ccr.success) {
 					json new_session = ccr.data;
-					std::shared_ptr<top_down_adventure> session = std::make_shared<top_down_adventure>(bus, new_session);
-					session->create_stage();
+					std::shared_ptr<top_down_adventure> session = std::make_shared<top_down_adventure>(new_session);
+					model_context no_context;
+					session->create_stage(no_context);
 					adventures.push_back(session);
 					return session;
 				}
@@ -2528,7 +2586,7 @@ namespace corona
 				json_parser jp;
 				auto result = bus->get_object(instance, _game_key);
 				if (result.success) {
-					std::shared_ptr<top_down_adventure> session = std::make_shared<top_down_adventure>(bus, result.data);
+					std::shared_ptr<top_down_adventure> session = std::make_shared<top_down_adventure>(result.data);
 					adventures.push_back(session);
 					return session;
 				}
@@ -2578,12 +2636,32 @@ namespace corona
             workflow->clear();
 		}
 
-		void top_down_adventure::create_stage()
+		void top_down_adventure::create_stage(model_context& _ctx)
 		{
+			context = _ctx;
 			if (stage) 
 			{
-				stage->construct();
+				stage->construct(_ctx);
 			}
+		}
+
+		void top_down_adventure::handle_input(const std::string& _login_name, player_input _input_device, const std::string& _action)
+		{
+			scope_lock locker(adventure_locker);
+			current_login = _login_name;
+			if (_action == "up") move_up(_input_device);
+			else if (_action == "down") move_down(_input_device);
+			else if (_action == "left") move_left(_input_device);
+			else if (_action == "right") move_right(_input_device);
+			else if (_action == "fire") fire(_input_device);
+			else if (_action == "use") use(_input_device);
+			else if (_action == "next") select_next(_input_device);
+			else if (_action == "previous") select_previous(_input_device);
+			else if (_action == "start") {
+				manage_play(_input_device);
+				check_all_ready();
+			}
+			current_login.clear();
 		}
 
 		void top_down_adventure::init()
@@ -2635,6 +2713,8 @@ namespace corona
         void top_down_adventure::use(player_input input_device)
         {
             auto player = find_player(input_device);
+            if (not player)
+                return;
             std::vector<std::shared_ptr<corona::selection_commands::command>> commands = selection_rules.get_commands_for_selection(*player->inventory.get(), *player->selection.get());
             auto command_range = std::find_if(commands.begin(), commands.end(), [this](std::shared_ptr<corona::selection_commands::command>& _src) {
                 return _src == drop_c;
@@ -2661,6 +2741,8 @@ namespace corona
 		void top_down_adventure::manage_play(player_input input_device)
 		{
 			auto player = find_player(input_device);
+			if (not player)
+				return;
 
 			if (state == game_state::lobby) {
 				player->ready = !player->ready;
@@ -2811,16 +2893,19 @@ namespace corona
 		{
 			scope_lock locker(adventure_locker);
 
-			// Search for existing player with this input device
+			// a player is a login plus an input device: one family login can seat a player per pad
 			for (auto pl : stage->players()) {
-				if (pl->input_device == input_device) {
+				if (pl->input_device == input_device and pl->login_name == current_login) {
 					return pl;
 				}
 			}
 			// Create new player and add to pieces only
-			auto npl = create_piece_of_class("player");
+			auto npl = create_saved_piece(context, "player");
 			auto plt = std::dynamic_pointer_cast<player>(npl);
+			if (not plt)
+				return nullptr;
 			plt->input_device = input_device;
+			plt->login_name = current_login;
 			plt->ready = false;
 			stage->current->pieces.insert_or_assign(plt->to_reference(), plt);
 			return plt;
@@ -3102,6 +3187,12 @@ namespace corona
 			description = _src["description"].as_string();
 			json j = _src["stage"];
 			stage = std::make_shared<set>();
+			stage->db = db;
+			// get_json writes the stage as a one-element array
+			json jstage = j.array() ? j.get_first_element() : j;
+			if (jstage.object()) {
+				stage->put_json(jstage);
+			}
 			std::string state_string = _src["state"].as_string();
             if (state_string == "lobby") {
 				state = game_state::lobby;
@@ -3186,6 +3277,73 @@ namespace corona
 		{
 			scope_lock locker(adventure_locker);
             stage->set_time(_elapsed_seconds);
+		}
+
+		/// <summary>
+		/// Runs a top_down_adventure as a server-side model.  start() loads the rented copy of the
+		/// game and constructs its stage as the renting user; send_message input arrives as
+		/// { "action": "up" | "down" | "left" | "right" | "fire" | "use" | "start" | "next" | "previous" }
+		/// and is applied to the player for that login and input device.
+		/// </summary>
+		class top_down_adventure_model : public model_instance
+		{
+			std::shared_ptr<top_down_adventure> adventure;
+			json_parser jp;
+
+		public:
+
+			virtual void start(json _model, json _run, json _instance) override
+			{
+				adventure = std::make_shared<top_down_adventure>(_instance, context.db);
+				adventure->create_stage(context);
+				adventure->set_lobby();
+			}
+
+			virtual void on_message(const player_key& _player, json _message) override
+			{
+				if (not adventure)
+					return;
+				std::string action = _message["action"].as_string();
+				if (action.empty())
+					return;
+				adventure->handle_input(_player.user_name, to_player_input(_player.input_device), action);
+			}
+
+			virtual void tick(double _delta_seconds, double _elapsed_seconds) override
+			{
+				if (adventure)
+					adventure->step();
+			}
+
+			virtual json get_state() override
+			{
+				json state = jp.create_object();
+				if (adventure)
+					adventure->get_json(state);
+				return state;
+			}
+
+			virtual json save() override
+			{
+				json state = jp.create_object();
+				if (adventure)
+					adventure->get_json(state);
+				return state;
+			}
+
+			virtual void stop() override
+			{
+				if (adventure)
+					adventure->set_exit();
+			}
+		};
+
+		// called by the service bus when it creates the database
+		inline void register_game_models(corona_database& _db)
+		{
+			_db.register_model_type("top_down_adventure", [](json _model, json _run) -> std::shared_ptr<model_instance> {
+				return std::make_shared<top_down_adventure_model>();
+				});
 		}
 
 	}

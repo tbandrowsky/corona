@@ -8125,6 +8125,48 @@ grant_type=authorization_code
 
 		model_host models;
 
+		// lets a game library add its model types (see corona::game::register_game_models)
+		void register_model_type(const std::string& _model_type, model_instance_factory _factory)
+		{
+			models.register_model_type(_model_type, _factory);
+		}
+
+		// a request carrying a token for _user_name, for model instances acting as their renting user
+		json create_user_request(const std::string& _user_name, json _data)
+		{
+			return create_request(_user_name, auth_general, _data);
+		}
+
+		/// <summary>
+		/// Creates and saves a new object of _class_name as _user_name, starting from the class defaults
+		/// and _initial, and returns the saved object with its object_id.  Sets _error and returns an
+		/// empty object on failure.
+		/// </summary>
+		json create_saved_object(const std::string& _user_name, const std::string& _class_name, json _initial, std::string& _error)
+		{
+			json_parser jp;
+			json template_request_data = jp.create_object();
+			template_request_data.put_member(class_name_field, _class_name);
+			json created = create_object(create_user_request(_user_name, template_request_data));
+			if (not created[success_field].as_bool() or not created[data_field].object()) {
+				_error = std::format("Could not create a {0}: {1}", _class_name, created[message_field].as_string());
+				return jp.create_object();
+			}
+			json new_object = created[data_field];
+			if (_initial.object())
+				new_object.merge(_initial);
+			new_object.put_member(class_name_field, _class_name);
+			new_object.erase_member(object_id_field);
+
+			json put_result = put_object(create_user_request(_user_name, new_object));
+			json saved = first_put_object(put_result, _class_name);
+			if (not put_result[success_field].as_bool() or saved[object_id_field].as_int64_t() <= 0) {
+				_error = std::format("Could not save a {0}: {1}", _class_name, put_result[message_field].as_string());
+				return jp.create_object();
+			}
+			return saved;
+		}
+
 		static const int max_model_message_bytes = 16384;
 
 		json find_model(const std::string& _model_name)
@@ -8340,7 +8382,7 @@ grant_type=authorization_code
 			}
 			else if (put_result[success_field].as_bool()) {
 				install_model_saver();
-				run = models.start_run(model_type, model, run_record, instance, run_key, team_name, user_name, (double)tick_ms / 1000.0, start_error);
+				run = models.start_run(model_type, model, run_record, instance, run_key, team_name, user_name, (double)tick_ms / 1000.0, this, start_error);
 			}
 			else {
 				start_error = "Could not create the run record";

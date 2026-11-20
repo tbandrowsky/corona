@@ -125,6 +125,7 @@ namespace corona
 			{
 				try {
 					local_db = std::make_shared<corona_database>(database_path.string(), database_path.string());
+					corona::game::register_game_models(*local_db);
 					local_db->apply_config(_system_config, _server_config);
 				}
 				catch (std::exception exc)
@@ -148,6 +149,7 @@ namespace corona
 
 				try {
 					local_db = std::make_shared<corona_database>();
+					corona::game::register_game_models(*local_db);
 					local_db->apply_config(_system_config, _server_config);
 					local_db->open_database();
 				}
