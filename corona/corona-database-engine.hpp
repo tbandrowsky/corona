@@ -1419,11 +1419,17 @@ namespace corona
 				"format:" : "regexp",
 				"label":"Team Domain"
 			},
+			"team_owner" :  {
+				"field_name:" : "team_owner",
+				"field_type" : "string",
+				"label":"Team Owner"
+			},
 			"permissions" : "[ sys_grant ]",
 			"allowed_teams" : "[ string ]",
+			"members" : "[ string ]",
 			"items" : "[ sys_item ]"
 	},
-	"field_order" : ["team_name", "team_description", "team_domain", "permissions", "allowed_teams", "items"],
+	"field_order" : ["team_name", "team_description", "team_domain", "team_owner", "permissions", "allowed_teams", "members", "items"],
 	"indexes" : {
         "sys_team_name": {
           "index_keys": [ "team_name" ]
@@ -2506,7 +2512,7 @@ private:
 			error.put_member("line", _line);
 			error.share_member("body", _body);
             json create_object_request = create_system_request(error);
-			json response = put_object(error);
+			json response = put_object(create_object_request);
 			if (response[success_field].as_bool()==false) {
 				system_monitoring_interface::active_mon->log_warning("put_error failed", __FILE__, __LINE__);
 				system_monitoring_interface::active_mon->log_json<json>(response);
@@ -2573,6 +2579,18 @@ private:
 						}
 					}
 				}
+				// teams the user was invited to, plus their personal team
+				for (auto& member_team : get_member_team_names(_user_name)) {
+					if (not allowed_teams.contains(member_team)) {
+						allowed_teams[member_team] = true;
+						jall_allowed_teams.push_back(member_team);
+					}
+				}
+				std::string personal_team = get_personal_team_name(_user_name);
+				if (not allowed_teams.contains(personal_team)) {
+					allowed_teams[personal_team] = true;
+					jall_allowed_teams.push_back(personal_team);
+				}
 				user.share_member("allowed_teams", jall_allowed_teams);
 				user_cache.insert(_user_name, user);
 			}
@@ -2588,6 +2606,7 @@ private:
             query_details.put_member("class_name", std::string("sys_team"));	
 			json all_teams = query_class(default_user, query_details);
 			json found_teams = jp.create_array();
+			json wildcard_teams = jp.create_array();
 
 			if (all_teams[success_field].as_bool()) {
                 all_teams = all_teams[data_field];
@@ -2598,16 +2617,24 @@ private:
 						std::string team_domain = team["team_domain"].as_string();
 						if (team_domain.size() == 0 || team_domain == "none")
 							continue;
+						if (team_domain == "NONE" || team_domain == "None")
+							continue;
 						if (team_domain == "any")
 						{
 							json actual_team = get_team(team_name, _permission);
-							found_teams.push_back(actual_team);
+							wildcard_teams.push_back(actual_team);
 						}
 						else 
 						{
 							try {
-								
-								if (email_matches_domain(_domain, team_domain)) {
+								if (is_regex_domain(team_domain)) {
+									std::regex rx(team_domain, std::regex::icase);
+									if (std::regex_match(_domain, rx)) {
+										json actual_team = get_team(team_name, _permission);
+										wildcard_teams.push_back(actual_team);
+									}
+								}
+								else if (email_matches_domain(_domain, team_domain)) {
 									json actual_team = get_team(team_name, _permission);
 									found_teams.push_back(actual_team);
 								}
@@ -2624,7 +2651,202 @@ private:
 				}
 			}
 
+			// specific domain matches first, then wildcard / regexp matches
+			for (auto wt : wildcard_teams) {
+				found_teams.push_back(wt);
+			}
 			return found_teams;
+		}
+
+		static bool is_regex_domain(const std::string& _team_domain)
+		{
+			return _team_domain.find_first_of("*+?^$\\[](){}|") != std::string::npos;
+		}
+
+		static std::string get_personal_team_name(const std::string& _user_name)
+		{
+			return "user:" + _user_name;
+		}
+
+		/// <summary>
+		/// Names of teams whose members list contains _user_name.
+		/// </summary>
+		std::vector<std::string> get_member_team_names(const std::string& _user_name)
+		{
+			json_parser jp;
+			std::vector<std::string> names;
+			json query_details = jp.create_object();
+			query_details.put_member("class_name", std::string("sys_team"));
+			json all_teams = query_class(default_user, query_details);
+			if (all_teams[success_field].as_bool()) {
+				json team_list = all_teams[data_field];
+				if (team_list.array()) {
+					for (int ix = 0; ix < team_list.size(); ix++) {
+						json team = team_list.get_element(ix);
+						json members = team["members"];
+						if (members.array()) {
+							for (int m = 0; m < members.size(); m++) {
+								if (members.get_element(m).as_string() == _user_name) {
+									names.push_back(team["team_name"].as_string());
+									break;
+								}
+							}
+						}
+					}
+				}
+			}
+			return names;
+		}
+
+		/// <summary>
+		/// Makes sure the user has a personal team named user:<user_name>, owned by them,
+		/// with themselves as the only member.  Its grants are copied from the
+		/// new_user_default_team in the server config, if that team exists.
+		/// </summary>
+		bool ensure_personal_team(const std::string& _user_name)
+		{
+			json_parser jp;
+			std::string personal_team = get_personal_team_name(_user_name);
+			auto sys_perm = get_system_permission();
+
+			json existing = get_team(personal_team, sys_perm);
+			if (existing.object())
+				return true;
+
+			json team = jp.create_object();
+			team.put_member(class_name_field, std::string("sys_team"));
+			team.put_member("team_name", personal_team);
+			team.put_member("team_description", std::string("Personal team for ") + _user_name);
+			team.put_member("team_domain", std::string("none"));
+			team.put_member("team_owner", _user_name);
+
+			json members = jp.create_array();
+			members.push_back(_user_name);
+			team.put_member("members", members);
+
+			json allowed = jp.create_array();
+			allowed.push_back(personal_team);
+			team.put_member("allowed_teams", allowed);
+
+			json permissions = jp.create_array();
+			if (not default_guest_team.empty()) {
+				json template_team = get_team(default_guest_team, sys_perm);
+				if (template_team.object() and template_team["permissions"].array()) {
+					for (auto grant : template_team["permissions"]) {
+						json g = grant.clone();
+						g.erase_member(object_id_field);
+						g.erase_member("all_granted_classes");
+						permissions.push_back(g);
+					}
+				}
+			}
+			team.put_member("permissions", permissions);
+
+			json request = create_system_request(team, default_user);
+			json result = put_object(request);
+			if (not result[success_field].as_bool()) {
+				system_monitoring_interface::active_mon->log_warning(std::format("Could not create personal team '{}'", personal_team), __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_json(result);
+				return false;
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// Sets home_team_name and team_name on a user record.
+		/// Home team: the first email-domain match (specific domains before wildcards),
+		/// otherwise the personal team.  The current team is kept if it is still one the user may select,
+		/// unless _reset_current is true.
+		/// </summary>
+		void assign_user_teams(json& _user, bool _reset_current)
+		{
+			std::string user_name = _user[user_name_field].as_string();
+			std::string email = _user[user_email_field].as_string();
+			auto sys_perm = get_system_permission();
+
+			ensure_personal_team(user_name);
+			std::string personal_team = get_personal_team_name(user_name);
+
+			std::string home_team = personal_team;
+			json teams = get_team_by_email(email, sys_perm);
+			json first_team = teams.get_first_element();
+			if (first_team.object()) {
+				std::string matched = first_team["team_name"].as_string();
+				if (not matched.empty())
+					home_team = matched;
+			}
+			else {
+				system_monitoring_interface::active_mon->log_information(std::format("No domain team for user '{}', using personal team", user_name), __FILE__, __LINE__);
+			}
+
+			_user.put_member("home_team_name", home_team);
+
+			std::string current = _user["team_name"].as_string();
+			bool keep_current = false;
+			if (not _reset_current and not current.empty()) {
+				if (current == home_team or current == personal_team) {
+					keep_current = true;
+				}
+				else {
+					for (auto& t : get_member_team_names(user_name)) {
+						if (t == current) { keep_current = true; break; }
+					}
+				}
+			}
+			if (not keep_current) {
+				_user.put_member("team_name", home_team);
+			}
+		}
+
+		/// <summary>
+		/// Classes that only the system may write through put_object.
+		/// Teams, grants and model runs are changed through their own server calls.
+		/// </summary>
+		bool is_system_write_only_class(const std::string& _class_name)
+		{
+			static const std::set<std::string> protected_classes = {
+				"sys_team", "sys_grant", "sys_server", "sys_schema", "sys_dataset", "sys_model_run"
+			};
+			if (protected_classes.contains(_class_name))
+				return true;
+			auto cd = read_lock_class(_class_name);
+			if (cd) {
+				auto& ancestors = cd->get_ancestors();
+				for (auto& pc : protected_classes) {
+					if (ancestors.contains(pc))
+						return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// For non-system put_object calls: rejects writes to protected classes, and only lets a user
+		/// update their own existing sys_user record (no creating users, no editing someone else's).
+		/// Returns an empty string if allowed, otherwise the reason.
+		/// </summary>
+		std::string check_client_write(json& _object, const std::string& _user_name)
+		{
+			std::string class_name = _object[class_name_field].as_string();
+			if (is_system_write_only_class(class_name))
+				return std::format("{0} can only be changed by the server", class_name);
+
+			bool is_user_class = class_name == "sys_user";
+			if (not is_user_class) {
+				auto cd = read_lock_class(class_name);
+				if (cd and cd->get_ancestors().contains("sys_user"))
+					is_user_class = true;
+			}
+			if (is_user_class) {
+				if (not _object.has_member(object_id_field))
+					return "users are created through user registration";
+				json me = get_user(_user_name, false);
+				if (not me.object() or me[object_id_field].as_int64_t() != _object[object_id_field].as_int64_t())
+					return "you can only change your own user record";
+				if (_object.has_member(user_name_field) and _object[user_name_field].as_string() != _user_name)
+					return "user name cannot be changed";
+			}
+			return "";
 		}
 
 		json get_team(std::string _team_name, class_permissions _permission)
@@ -5770,18 +5992,7 @@ private:
 				existing_user.put_member(user_zip_field, std::string("12345"));
 				existing_user.put_member(user_mobile_field, std::string("5558675309"));
 				existing_user.put_member("confirmed_code", 1);
-				json teams = get_team_by_email(user_email, sys_perm);
-
-				if (teams.empty())
-				{
-					system_monitoring_interface::active_mon->log_warning(std::format("No team found for user '{}', email '{}'", user_name, user_email), __FILE__, __LINE__);
-                }
-
-				for (json team : teams)
-				{
-					existing_user.put_member("home_team_name", team["team_name"].as_string());
-					existing_user.put_member("team_name", team["team_name"].as_string());
-				}
+				assign_user_teams(existing_user, true);
 
 				apply_user_team(existing_user);
 				json create_object_request = create_system_request(existing_user, default_user);
@@ -5803,12 +6014,7 @@ private:
 				}
 			}
 			else if (!existing_user.has_member("team_name") || !existing_user.has_member("home_team_name")) {
-				json teams = get_team_by_email(user_email, sys_perm);
-				for (json team : teams)
-				{
-					existing_user.put_member("home_team_name", team["team_name"].as_string());
-					existing_user.put_member("team_name", team["team_name"].as_string());
-				}
+				assign_user_teams(existing_user, true);
 				apply_user_team(existing_user);
 				put_user(existing_user);
 				existing_user = get_user(user_name);
@@ -5946,12 +6152,7 @@ grant_type=authorization_code
 				existing_user.put_member(user_last_name_field, user_last);
 				existing_user.put_member("picture", user_picture);
 				existing_user.put_member("confirmed_code", 1);
-				json teams = get_team_by_email(user_email, sys_perm);
-				for (json team : teams)
-				{
-					existing_user.put_member("home_team_name", team["team_name"].as_string());
-					existing_user.put_member("team_name", team["team_name"].as_string());
-				}
+				assign_user_teams(existing_user, true);
 
 				apply_user_team(existing_user);
 
@@ -5973,12 +6174,7 @@ grant_type=authorization_code
 				}
 			}
 			else {
-				json teams = get_team_by_email(user_email, sys_perm);
-				for (json team : teams)
-				{
-					existing_user.put_member("home_team_name",team["team_name"].as_string());
-					existing_user.put_member("team_name", team["team_name"].as_string());
-				}
+				assign_user_teams(existing_user, false);
 				apply_user_team(existing_user);
 				put_user(existing_user);
 				existing_user = get_user(user_name);
@@ -6291,12 +6487,7 @@ grant_type=authorization_code
 			{
 				user.put_member("confirmed_code", 1);
 				std::string email = user[user_email_field].as_string();
-				json teams = get_team_by_email(email, sys_perm);
-				for (json team : teams) 
-				{
-					user.put_member("home_team_name", team["team_name"].as_string());
-					user.put_member("team_name", team["team_name"].as_string());
-				}
+				assign_user_teams(user, true);
 				apply_user_team(user);
 				put_user(user);
 				user = get_user(user_name);
@@ -6509,9 +6700,8 @@ grant_type=authorization_code
 			std::string ok_message;
 			json user_details = get_user(user_name);
 			if (user_details.object()) {
-				json jteam = user_details["home_team"];
-				if (jteam.object()) {
-					json jallowed_teams = jteam["allowed_teams"];
+				{
+					json jallowed_teams = user_details["allowed_teams"];
 					if (auto ata = jallowed_teams.array_impl()) {
 						if (std::any_of(ata->begin(), ata->end(), [&](json _item) {
 							return _item.as_string() == _user_set_team_request["team_name"].as_string();
@@ -7543,6 +7733,28 @@ grant_type=authorization_code
 				}
 
 				if (token_authority != auth_system) {
+					std::vector<json> to_check;
+					if (object_definition.object()) {
+						to_check.push_back(object_definition);
+					}
+					else if (object_definition.array()) {
+						for (int i = 0; i < object_definition.size(); i++)
+							to_check.push_back(object_definition.get_element(i));
+					}
+					for (auto& obj : to_check) {
+						std::string reason = check_client_write(obj, user_name);
+						if (not reason.empty()) {
+							validation_error ve;
+							ve.class_name = obj[class_name_field].as_string();
+							ve.filename = get_file_name(__FILE__);
+							ve.line_number = __LINE__;
+							ve.message = reason;
+							errors.push_back(ve);
+							result = create_response(put_object_request, false, reason, jp.create_object(), errors, method_timer.get_elapsed_seconds());
+							system_monitoring_interface::active_mon->log_function_stop("put_object", "denied", tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
+							return result;
+						}
+					}
 					strip_protected_fields(object_definition);
 				}
 
@@ -7576,6 +7788,7 @@ grant_type=authorization_code
                             if (cd->get_class_name
 								() == "sys_team" || ancestors.find("sys_team") != ancestors.end()) {
 								permissions_cache.clear();
+								user_cache.clear();
 							}
                             if (cd->get_class_name() == "sys_user" || ancestors.find("sys_user") != ancestors.end()) {
                                 permissions_cache.clear();
