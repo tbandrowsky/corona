@@ -3031,7 +3031,7 @@ private:
 		bool is_system_write_only_class(const std::string& _class_name)
 		{
 			static const std::set<std::string> protected_classes = {
-				"sys_team", "sys_team_invite", "sys_grant", "sys_server", "sys_schema", "sys_dataset", "sys_model_run",
+				"sys_team", "sys_team_invite", "sys_grant", "sys_server", "sys_schema", "sys_dataset", "sys_model", "sys_model_run",
 				"sys_zenny_transaction", "sys_zenny_purchase"
 			};
 			if (protected_classes.contains(_class_name))
