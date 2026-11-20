@@ -56,17 +56,30 @@ namespace corona
 
 	/// <summary>
 	/// What a model instance works with.  Filled in by the host before start().
-	/// The instance acts in the database as user_name: the player who rented (started) the run.
+	/// token is the renting user's own token, taken from their model/start request, so the
+	/// instance acts in the database with exactly that user's authority (and expiry).
+	/// It is kept in memory only, never saved.
 	/// </summary>
 	class model_context
 	{
 	public:
 		corona_database* db = nullptr;
+		std::string token;
 		std::string user_name;
 		std::string team_name;
 		std::string run_key;
 		std::string instance_class_name;
 		int64_t instance_object_id = 0;
+
+		// a database request carrying the renting user's token: { "token": ..., "data": _data }
+		json request(json _data) const
+		{
+			json_parser jp;
+			json payload = jp.create_object();
+			payload.put_member(token_field, token);
+			payload.put_member(data_field, _data);
+			return payload;
+		}
 	};
 
 	static bool is_valid_input_device(const std::string& _device)
@@ -434,7 +447,7 @@ namespace corona
 		// creates, starts and registers a run.  Returns nullptr and sets _error on failure.
 		std::shared_ptr<model_run> start_run(const std::string& _model_type, json _model, json _run, json _instance,
 			const std::string& _run_key, const std::string& _team_name, const std::string& _started_by,
-			double _tick_seconds, corona_database* _db, std::string& _error)
+			double _tick_seconds, corona_database* _db, const std::string& _token, std::string& _error)
 		{
 			if (shutting_down.load()) {
 				_error = "Server is shutting down";
@@ -471,6 +484,7 @@ namespace corona
 					return nullptr;
 				}
 				run->instance->context.db = _db;
+				run->instance->context.token = _token;
 				run->instance->context.user_name = _started_by;
 				run->instance->context.team_name = _team_name;
 				run->instance->context.run_key = _run_key;

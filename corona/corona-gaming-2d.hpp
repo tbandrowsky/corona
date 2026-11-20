@@ -2082,8 +2082,9 @@ namespace corona
 		};
 
         /// <summary>
-        /// Makes a new piece for a model run: saves a new object of _class_name as the run's user
-        /// (so it has a real object_id and a unique to_reference), then builds the C++ piece for it.
+        /// Makes a new piece for a model run: saves a new object of _class_name with the renting
+        /// user's token from the context (so it has a real object_id and a unique to_reference),
+        /// then builds the C++ piece for it.
         /// </summary>
         static std::shared_ptr<piece> create_saved_piece(model_context& _ctx, const std::string& _class_name, json _initial = json())
         {
@@ -2092,7 +2093,7 @@ namespace corona
                 return nullptr;
             }
             std::string error;
-            json saved = _ctx.db->create_saved_object(_ctx.user_name, _class_name, _initial, error);
+            json saved = _ctx.db->create_saved_object(_ctx, _class_name, _initial, error);
             if (not saved.object()) {
                 system_monitoring_interface::active_mon->log_warning(error, __FILE__, __LINE__);
                 return nullptr;
