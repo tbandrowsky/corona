@@ -987,8 +987,9 @@ namespace corona
 			label = _src["label"].as_string();
 			description = _src["description"].as_string();
 			tab_index = _src["tab_index"].as_string();
-			server_only = _src["server_only"].as_bool();
-			read_only = _src["read_only"].as_bool();
+			// the built-in schemas spell this "is_server_only"; accept both spellings
+			server_only = _src["server_only"].as_bool() or _src["is_server_only"].as_bool();
+			read_only = _src["read_only"].as_bool() or _src["is_read_only"].as_bool();
 		}
 
 	};

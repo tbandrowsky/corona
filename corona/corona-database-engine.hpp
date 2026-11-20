@@ -2607,7 +2607,7 @@ private:
 						{
 							try {
 								
-								if (_domain.ends_with(team_domain)) {
+								if (email_matches_domain(_domain, team_domain)) {
 									json actual_team = get_team(team_name, _permission);
 									found_teams.push_back(actual_team);
 								}
@@ -5505,7 +5505,7 @@ private:
 				{
 					json child(member.second);
 					if (child.object() or child.array()) {
-						scrub_object(child);
+						remove_object_ids(child);
 					}
                     else if (member.first == object_id_field) {
 						obj_impl->erase(member.first);
@@ -5516,7 +5516,7 @@ private:
 				for (int i = 0; i < array_impl->size(); i++) {
 					json item((*array_impl)[i]);
 					if (item.object()) {
-						scrub_object(item);
+						remove_object_ids(item);
 					}
 				}
 			}
@@ -5537,8 +5537,9 @@ private:
                 auto member_set = object_to_scrub.get_members();
 				for (auto member : member_set)
 				{
-					if (rsp and not rsp->is_server_only(member.first)) {
+					if (rsp and rsp->is_server_only(member.first)) {
 						obj_impl->erase(member.first);
+						continue;
 					}
                     json child(member.second);
 					if (child.object() or child.array()) {
@@ -5549,11 +5550,84 @@ private:
 			else if (auto array_impl = object_to_scrub.array_impl()) {
 				for (int i = 0; i < array_impl->size(); i++) {
 					json item((*array_impl)[i]);
-					if (item.object()) {
+					if (item.object() or item.array()) {
 						scrub_object(item);
 					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Returns a copy of _data with server only fields removed, safe to send to a client.
+		/// Works on a clone so cached records (e.g. the user cache, which holds password hashes) are not altered.
+		/// </summary>
+		virtual json scrub_for_client(json _data)
+		{
+			if (not (_data.object() or _data.array()))
+				return _data;
+			json copy = _data.clone();
+			scrub_object(copy);
+			return copy;
+		}
+
+		/// <summary>
+		/// Inbound guard for writes from non-system callers.  Removes any field marked
+		/// server only or read only (other than object_id and class_name, which identify the record),
+		/// so a client cannot set things like team_name, home_team_name, password, created_by or team.
+		/// put_objects merges the incoming object over the stored one, so removed fields keep their stored values.
+		/// </summary>
+		virtual void strip_protected_fields(json& object_to_strip)
+		{
+			if (auto obj_impl = object_to_strip.object_impl()) {
+				std::string class_name = object_to_strip[class_name_field].as_string();
+				auto rsp = read_lock_class(class_name);
+				auto member_set = object_to_strip.get_members();
+				for (auto member : member_set)
+				{
+					if (member.first == object_id_field or member.first == class_name_field)
+						continue;
+					if (rsp and (rsp->is_server_only(member.first) or rsp->is_read_only(member.first))) {
+						obj_impl->erase(member.first);
+						continue;
+					}
+					json child(member.second);
+					if (child.object() or child.array()) {
+						strip_protected_fields(child);
+					}
+				}
+			}
+			else if (auto array_impl = object_to_strip.array_impl()) {
+				for (int i = 0; i < array_impl->size(); i++) {
+					json item((*array_impl)[i]);
+					if (item.object() or item.array()) {
+						strip_protected_fields(item);
+					}
+				}
+			}
+		}
+
+		/// <summary>
+		/// True if _email belongs to _team_domain: the part after the @ must equal the domain
+		/// or be a subdomain of it.  "acme.com" matches "bob@acme.com" and "bob@mail.acme.com"
+		/// but not "bob@notacme.com".
+		/// </summary>
+		static bool email_matches_domain(std::string _email, std::string _team_domain)
+		{
+			auto lower = [](std::string s) {
+				std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+				return s;
+			};
+			_email = lower(_email);
+			_team_domain = lower(_team_domain);
+			while (not _team_domain.empty() and (_team_domain.front() == '@' or _team_domain.front() == '.'))
+				_team_domain.erase(0, 1);
+			auto at = _email.rfind('@');
+			if (at == std::string::npos or _team_domain.empty())
+				return false;
+			std::string host = _email.substr(at + 1);
+			if (host == _team_domain)
+				return true;
+			return host.size() > _team_domain.size() and host.ends_with("." + _team_domain);
 		}
 
 		date_time last_checked;
@@ -6725,6 +6799,9 @@ grant_type=authorization_code
 			}
 
 			system_monitoring_interface::active_mon->log_function_stop("edit_object", "success", tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
+			if (user_auth != auth_system) {
+				result = scrub_for_client(result);
+			}
 			return create_response(_edit_object_request, true, "Ok", result, errors, method_timer.get_elapsed_seconds());
 		}
 
@@ -7262,6 +7339,9 @@ grant_type=authorization_code
 					auto query_errors = context.get_errors();
 					log_errors(query_errors);
                     std::string msg = query_errors.begin() != query_errors.end() ? query_errors.begin()->message : "query failed with unknown error";
+					if (user_auth != auth_system) {
+						query_results = scrub_for_client(query_results);
+					}
 					response = create_response(query_request, false, msg, query_results, query_errors, tx.get_elapsed_seconds());
 					system_monitoring_interface::active_mon->log_function_stop("query", msg, tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
 				}
@@ -7269,6 +7349,9 @@ grant_type=authorization_code
 				{
 					auto query_errors = context.get_errors();
 					log_errors(query_errors);
+					if (user_auth != auth_system) {
+						query_results = scrub_for_client(query_results);
+					}
 					response = create_response(query_request, true, "completed", query_results, query_errors, tx.get_elapsed_seconds());
 					system_monitoring_interface::active_mon->log_function_stop("query", "complete", tx.get_elapsed_seconds(), query_results.size(), __FILE__, __LINE__);
 				}
@@ -7459,6 +7542,10 @@ grant_type=authorization_code
 					return result;
 				}
 
+				if (token_authority != auth_system) {
+					strip_protected_fields(object_definition);
+				}
+
 				result = check_object(object_definition, user_name, errors, token_authority);
 
 				json grouped_by_class_name = result[data_field];
@@ -7620,6 +7707,9 @@ grant_type=authorization_code
 					}
 				}
 
+				if (user_auth != auth_system) {
+					obj = scrub_for_client(obj);
+				}
 				result = create_response(get_object_request, true, "Ok", obj, errors, method_timer.get_elapsed_seconds());
 			}
 			else 

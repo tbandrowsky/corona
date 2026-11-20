@@ -10,6 +10,7 @@ namespace corona {
 	public:
 
 		virtual bool is_server_only(const std::string& _field_name) = 0;
+		virtual bool is_read_only(const std::string& _field_name) = 0;
 		virtual void get_json(json& _dest) = 0;
 		virtual void put_json(validation_error_collection& _errors, json& _src) = 0;
 

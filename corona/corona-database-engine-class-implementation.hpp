@@ -364,6 +364,22 @@ namespace corona {
 					}
 				}
 			}
+			return false;
+		}
+
+		virtual bool is_read_only(const std::string& _field_name) override
+		{
+			auto foundit = fields.find(_field_name);
+			if (foundit != std::end(fields)) {
+				auto field = foundit->second;
+				if (field) {
+					auto options = field->get_options();
+					if (options) {
+						return options->read_only;
+					}
+				}
+			}
+			return false;
 		}
 
 		virtual json get_info(corona_database_interface* _db) override
