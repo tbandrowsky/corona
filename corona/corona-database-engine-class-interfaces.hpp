@@ -189,6 +189,11 @@ namespace corona {
 		virtual json alter_class(json alter_class_request) = 0;
 		virtual json user_home(json user_home_request) = 0;
 		virtual json user_set_team(json user_home_request) = 0;
+		virtual json team_invite(json _team_invite_request) = 0;
+		virtual json team_accept(json _team_accept_request) = 0;
+		virtual json team_leave(json _team_leave_request) = 0;
+		virtual json team_remove_member(json _team_remove_member_request) = 0;
+		virtual json team_members(json _team_members_request) = 0;
 
 		virtual json edit_object(json _edit_object_request) = 0;
 		virtual json run_object(json _edit_object_request) = 0;

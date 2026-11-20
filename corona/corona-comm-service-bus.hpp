@@ -814,6 +814,81 @@ namespace corona
 			_request.send_response(200, "Ok", fn_response);
 			};
 
+		http_handler_function corona_team_invite = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->team_invite(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_team_accept = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->team_accept(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_team_leave = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->team_leave(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_team_remove_member = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->team_remove_member(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_team_members = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->team_members(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
 		http_handler_function corona_objects_get = [this](http_action_request _request)->void {
 			json parsed_request = parse_request(_request.request);
 			if (parsed_request.error()) {
@@ -1599,6 +1674,54 @@ Bind select team
 				api_paths.push_back(new_api);
 				_server.put_handler(HTTP_VERB::HttpVerbPOST, root_path, base_path, new_api.path, corona_user_set_team);
 				_server.put_handler(HTTP_VERB::HttpVerbOPTIONS, root_path, base_path, new_api.path, corona_options);
+
+/**************
+Bind team invitations and membership
+***************/
+
+				{
+					const char* team_response_schema = R"({
+  "type": "object",
+  "properties": {
+	"success": { "type": "boolean", "description": "True if the call worked." },
+	"message": { "type": "string", "description": "Text of message." },
+	"data": { "type": "object", "description": "Result." },
+	"token": { "type": "string", "description": "Token for the user to use in subsequent requests." }
+  }
+})";
+					struct team_api_binding {
+						const char* path;
+						const char* name;
+						const char* description;
+						const char* request_schema;
+						http_handler_function* handler;
+					};
+					team_api_binding team_bindings[] = {
+						{ "team/invite/", "team_invite", "Team owner invites an e-mail address to the team. An invitation code is e-mailed.",
+						  R"({ "type": "object", "properties": { "team_name": { "type": "string" }, "email": { "type": "string" } } })", &corona_team_invite },
+						{ "team/accept/", "team_accept", "Signed in user accepts an invitation sent to their e-mail address.",
+						  R"({ "type": "object", "properties": { "team_name": { "type": "string" }, "code": { "type": "string" } } })", &corona_team_accept },
+						{ "team/leave/", "team_leave", "Signed in user leaves a team they were invited to.",
+						  R"({ "type": "object", "properties": { "team_name": { "type": "string" } } })", &corona_team_leave },
+						{ "team/remove_member/", "team_remove_member", "Team owner removes a member.",
+						  R"({ "type": "object", "properties": { "team_name": { "type": "string" }, "member_user_name": { "type": "string" } } })", &corona_team_remove_member },
+						{ "team/members/", "team_members", "Lists team members. The owner also sees pending invitations.",
+						  R"({ "type": "object", "properties": { "team_name": { "type": "string" } } })", &corona_team_members },
+					};
+					for (auto& tb : team_bindings) {
+						new_api.path = tb.path;
+						new_api.verb = "post";
+						new_api.name = tb.name;
+						new_api.description = tb.description;
+						new_api.request_class_name = std::string("sys_") + tb.name + "_request";
+						new_api.response_class_name = std::string("sys_") + tb.name + "_response";
+						new_api.request_schema = tb.request_schema;
+						new_api.response_schema = team_response_schema;
+						api_paths.push_back(new_api);
+						_server.put_handler(HTTP_VERB::HttpVerbPOST, root_path, base_path, new_api.path, *tb.handler);
+						_server.put_handler(HTTP_VERB::HttpVerbOPTIONS, root_path, base_path, new_api.path, corona_options);
+					}
+				}
 
 /**************
 Bind get classes

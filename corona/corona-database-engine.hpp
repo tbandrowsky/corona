@@ -1455,6 +1455,74 @@ namespace corona
 
 			created_classes.put_member("sys_team", true);
 
+			response = create_class(R"(
+{
+	"class_name" : "sys_team_invite",
+	"base_class_name" : "sys_object",
+	"class_description" : "Team Invitation",
+	"fields" : {
+			"team_name" :  {
+				"field_name:" : "team_name",
+				"field_type" : "string",
+				"label":"Team Name"
+			},
+			"invited_email" :  {
+				"field_name:" : "invited_email",
+				"field_type" : "string",
+				"label":"Invited E-Mail"
+			},
+			"invited_by" :  {
+				"field_name:" : "invited_by",
+				"field_type" : "string",
+				"label":"Invited By"
+			},
+			"invite_code_hash" :  {
+				"field_name:" : "invite_code_hash",
+				"field_type" : "string",
+				"is_server_only" : true
+			},
+			"status" :  {
+				"field_name:" : "status",
+				"field_type" : "string",
+				"label":"Status"
+			},
+			"expires" :  {
+				"field_name:" : "expires",
+				"field_type" : "datetime",
+				"label":"Expires"
+			},
+			"accepted_by" :  {
+				"field_name:" : "accepted_by",
+				"field_type" : "string",
+				"label":"Accepted By"
+			}
+	},
+	"field_order" : ["team_name", "invited_email", "invited_by", "status", "expires", "accepted_by"],
+	"indexes" : {
+        "sys_team_invite_team": {
+          "index_keys": [ "team_name" ]
+        }
+	}
+}
+)");
+
+			if (response[success_field].as_bool() == false) {
+				system_monitoring_interface::active_mon->log_warning("create_class sys_team_invite put failed", __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_json<json>(response);
+				std::cout << response.to_json() << std::endl;
+				system_monitoring_interface::active_mon->log_job_stop("create_database", "failed", tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
+				return result;
+			}
+
+			test = classes->get(R"({"class_name":"sys_team_invite"})"_jobject);
+			if (test.empty() or test.error()) {
+				system_monitoring_interface::active_mon->log_warning("could not find class sys_team_invite after creation.", __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_job_stop("create_database", "failed", tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
+				return result;
+			}
+
+			created_classes.put_member("sys_team_invite", true);
+
 
 			response = create_class(R"(
 {
@@ -2805,7 +2873,7 @@ private:
 		bool is_system_write_only_class(const std::string& _class_name)
 		{
 			static const std::set<std::string> protected_classes = {
-				"sys_team", "sys_grant", "sys_server", "sys_schema", "sys_dataset", "sys_model_run"
+				"sys_team", "sys_team_invite", "sys_grant", "sys_server", "sys_schema", "sys_dataset", "sys_model_run"
 			};
 			if (protected_classes.contains(_class_name))
 				return true;
@@ -6733,6 +6801,373 @@ grant_type=authorization_code
 
 			return result;
 
+		}
+
+		// ------------------------------------------------------------------
+		// Team invitations
+		//
+		// team_invite         owner invites an email address to a team; a code is emailed
+		// team_accept         the invited user (signed in with that email) accepts with the code
+		// team_leave          a member leaves a team (the owner cannot)
+		// team_remove_member  the owner removes a member
+		// team_members        members see the member list; the owner also sees pending invitations
+		// ------------------------------------------------------------------
+
+		time_span team_invite_life = time_span(7, time_models::days);
+
+		static std::string lower_text(std::string s)
+		{
+			std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+			return s;
+		}
+
+		json team_call_response(json& _request, bool _success, std::string _message, json _data, timer& _timer)
+		{
+			validation_error_collection errors;
+			return create_response(_request, _success, _message, _data, errors, _timer.get_elapsed_seconds());
+		}
+
+		json find_team_invites(const std::string& _team_name)
+		{
+			json_parser jp;
+			json found = jp.create_array();
+			json key = jp.create_object();
+			key.put_member("team_name", _team_name);
+			json query_details = jp.create_object();
+			query_details.put_member("class_name", std::string("sys_team_invite"));
+			query_details.put_member("filter", key);
+			json all_invites = query_class(default_user, query_details);
+			if (all_invites[success_field].as_bool()) {
+				json list = all_invites[data_field];
+				if (list.array()) {
+					for (int i = 0; i < list.size(); i++) {
+						json inv = list.get_element(i);
+						if (inv["team_name"].as_string() == _team_name)
+							found.push_back(inv);
+					}
+				}
+			}
+			return found;
+		}
+
+		bool update_invite_status(json& _invite, const std::string& _status, const std::string& _accepted_by = "")
+		{
+			json_parser jp;
+			json upd = jp.create_object();
+			upd.put_member(class_name_field, std::string("sys_team_invite"));
+			upd.put_member_i64(object_id_field, _invite[object_id_field].as_int64_t());
+			upd.put_member("status", _status);
+			if (not _accepted_by.empty())
+				upd.put_member("accepted_by", _accepted_by);
+			json r = put_object(create_system_request(upd, default_user));
+			return r[success_field].as_bool();
+		}
+
+		bool put_team_members(json& _team, json _members)
+		{
+			json_parser jp;
+			json upd = jp.create_object();
+			upd.put_member(class_name_field, _team[class_name_field].as_string());
+			upd.put_member_i64(object_id_field, _team[object_id_field].as_int64_t());
+			upd.put_member("members", _members);
+			json r = put_object(create_system_request(upd, default_user));
+			if (not r[success_field].as_bool()) {
+				system_monitoring_interface::active_mon->log_warning(std::format("Could not update members of team '{}'", _team["team_name"].as_string()), __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_json(r);
+				return false;
+			}
+			return true;
+		}
+
+		json team_members_without(json& _team, const std::string& _user_name, bool& _was_member)
+		{
+			json_parser jp;
+			json members = jp.create_array();
+			_was_member = false;
+			json current = _team["members"];
+			if (current.array()) {
+				for (int i = 0; i < current.size(); i++) {
+					std::string m = current.get_element(i).as_string();
+					if (m == _user_name)
+						_was_member = true;
+					else
+						members.push_back(m);
+				}
+			}
+			return members;
+		}
+
+		// if a user's current team is _team_name, move them back to their home team
+		void reset_user_team_if(const std::string& _user_name, const std::string& _team_name)
+		{
+			json user = get_user(_user_name, false);
+			if (user.object() and user["team_name"].as_string() == _team_name) {
+				json u = user.clone();
+				std::string home = u["home_team_name"].as_string();
+				if (home.empty() or home == _team_name)
+					home = get_personal_team_name(_user_name);
+				u.put_member("team_name", home);
+				put_user(u);
+			}
+		}
+
+		bool send_team_invite_email(const std::string& _email, const std::string& _team_name, const std::string& _inviter, const std::string& _code)
+		{
+			try {
+				json_parser jp;
+				sendgrid_client sc_client;
+				sc_client.sender_email = sendgrid_sender_email;
+				sc_client.sender_name = sendgrid_sender;
+				sc_client.api_key = connections.get_connection("sendgrid");
+				if (sc_client.api_key.empty()) {
+					system_monitoring_interface::active_mon->log_warning("Sendgrid configuration is missing Api Key, team invitation not emailed.", __FILE__, __LINE__);
+					return false;
+				}
+				json recipient = jp.create_object();
+				recipient.put_member(user_email_field, _email);
+				recipient.put_member(user_name_field, _email);
+
+				std::string subject = std::format("{0} invited you to join {1}", _inviter, _team_name);
+				std::string body = std::format(R"(<html><body><h2>{0}</h2><p>Sign in with this e-mail address and enter the invitation code to join.</p><p>Team: {1}</p><p>Invitation code <span style="background:grey;border:1px solid black;padding:8px;">{2}</span></p><p>This invitation expires in 7 days.</p></body></html>)",
+					subject, _team_name, _code);
+				auto sg_response = sc_client.send_email(recipient, subject, body, "text/html");
+				int status = sg_response.response.http_status_code;
+				if (status > 299 or status < 200) {
+					system_monitoring_interface::active_mon->log_warning(std::format("Team invitation e-mail to {} failed with {}", _email, status), __FILE__, __LINE__);
+					return false;
+				}
+				return true;
+			}
+			catch (std::exception exc)
+			{
+				system_monitoring_interface::active_mon->log_warning(exc.what(), __FILE__, __LINE__);
+			}
+			return false;
+		}
+
+		virtual json team_invite(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Team invite denied", jp.create_object(), method_timer);
+
+			std::string team_name = _request["team_name"].as_string();
+			std::string email = lower_text(_request[user_email_field].as_string());
+			if (team_name.empty() or email.find('@') == std::string::npos)
+				return team_call_response(_request, false, "team_name and a valid email are required", jp.create_object(), method_timer);
+
+			json team = get_team(team_name, get_system_permission());
+			if (not team.object())
+				return team_call_response(_request, false, "Team not found", jp.create_object(), method_timer);
+
+			if (user_auth != auth_system and team["team_owner"].as_string() != user_name)
+				return team_call_response(_request, false, "Only the team owner can send invitations", jp.create_object(), method_timer);
+
+			// one live invitation per team and address: replace any pending one
+			json invites = find_team_invites(team_name);
+			for (auto inv : invites) {
+				if (inv["status"].as_string() == "pending" and lower_text(inv["invited_email"].as_string()) == email)
+					update_invite_status(inv, "replaced");
+			}
+
+			std::string code = get_random_code();
+			date_time expires = date_time::utc_now() + team_invite_life;
+
+			json invite = jp.create_object();
+			invite.put_member(class_name_field, std::string("sys_team_invite"));
+			invite.put_member("team_name", team_name);
+			invite.put_member("invited_email", email);
+			invite.put_member("invited_by", user_name);
+			invite.put_member("invite_code_hash", crypter.hash(code));
+			invite.put_member("status", std::string("pending"));
+			invite.put_member("expires", expires);
+
+			json put_result = put_object(create_system_request(invite, default_user));
+			if (not put_result[success_field].as_bool())
+				return team_call_response(_request, false, "Could not create invitation", jp.create_object(), method_timer);
+
+			bool emailed = send_team_invite_email(email, team_name, user_name, code);
+
+			json data = jp.create_object();
+			data.put_member("team_name", team_name);
+			data.put_member("invited_email", email);
+			data.put_member("status", std::string("pending"));
+			data.put_member("expires", expires);
+			data.put_member("emailed", emailed);
+			return team_call_response(_request, true, emailed ? "Invitation sent" : "Invitation created, but the e-mail could not be sent", data, method_timer);
+		}
+
+		virtual json team_accept(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Team accept denied", jp.create_object(), method_timer);
+
+			std::string team_name = _request["team_name"].as_string();
+			std::string code = _request["code"].as_string();
+			json user = get_user(user_name, false);
+			if (not user.object() or team_name.empty() or code.empty())
+				return team_call_response(_request, false, "team_name and code are required", jp.create_object(), method_timer);
+
+			std::string email = lower_text(user[user_email_field].as_string());
+			std::string code_hash = crypter.hash(code);
+			date_time now = date_time::utc_now();
+
+			json match;
+			json invites = find_team_invites(team_name);
+			for (auto inv : invites) {
+				if (inv["status"].as_string() != "pending")
+					continue;
+				if (lower_text(inv["invited_email"].as_string()) != email)
+					continue;
+				if (inv["expires"].as_date_time() < now) {
+					update_invite_status(inv, "expired");
+					continue;
+				}
+				if (inv["invite_code_hash"].as_string() == code_hash) {
+					match = inv;
+					break;
+				}
+			}
+
+			// same message for every failure, so the call can't be used to probe invitations
+			if (not match.object())
+				return team_call_response(_request, false, "Invitation not found, expired, or code incorrect", jp.create_object(), method_timer);
+
+			json team = get_team(team_name, get_system_permission());
+			if (not team.object())
+				return team_call_response(_request, false, "Team no longer exists", jp.create_object(), method_timer);
+
+			bool was_member = false;
+			json members = team_members_without(team, user_name, was_member);
+			members.push_back(user_name);
+			if (not put_team_members(team, members))
+				return team_call_response(_request, false, "Could not join team", jp.create_object(), method_timer);
+
+			update_invite_status(match, "accepted", user_name);
+
+			json result = get_user(user_name);
+			return team_call_response(_request, true, "Joined " + team_name, scrub_for_client(result), method_timer);
+		}
+
+		virtual json team_leave(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Team leave denied", jp.create_object(), method_timer);
+
+			std::string team_name = _request["team_name"].as_string();
+			if (team_name == get_personal_team_name(user_name))
+				return team_call_response(_request, false, "You can't leave your personal team", jp.create_object(), method_timer);
+
+			json team = get_team(team_name, get_system_permission());
+			if (not team.object())
+				return team_call_response(_request, false, "Team not found", jp.create_object(), method_timer);
+			if (team["team_owner"].as_string() == user_name)
+				return team_call_response(_request, false, "The owner can't leave their own team", jp.create_object(), method_timer);
+
+			bool was_member = false;
+			json members = team_members_without(team, user_name, was_member);
+			if (not was_member)
+				return team_call_response(_request, false, "You are not a member of " + team_name, jp.create_object(), method_timer);
+			if (not put_team_members(team, members))
+				return team_call_response(_request, false, "Could not leave team", jp.create_object(), method_timer);
+
+			reset_user_team_if(user_name, team_name);
+			json result = get_user(user_name);
+			return team_call_response(_request, true, "Left " + team_name, scrub_for_client(result), method_timer);
+		}
+
+		virtual json team_remove_member(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Team remove member denied", jp.create_object(), method_timer);
+
+			std::string team_name = _request["team_name"].as_string();
+			std::string member = _request["member_user_name"].as_string();
+
+			json team = get_team(team_name, get_system_permission());
+			if (not team.object())
+				return team_call_response(_request, false, "Team not found", jp.create_object(), method_timer);
+			if (user_auth != auth_system and team["team_owner"].as_string() != user_name)
+				return team_call_response(_request, false, "Only the team owner can remove members", jp.create_object(), method_timer);
+			if (member == team["team_owner"].as_string())
+				return team_call_response(_request, false, "The owner can't be removed", jp.create_object(), method_timer);
+
+			bool was_member = false;
+			json members = team_members_without(team, member, was_member);
+			if (not was_member)
+				return team_call_response(_request, false, member + " is not a member of " + team_name, jp.create_object(), method_timer);
+			if (not put_team_members(team, members))
+				return team_call_response(_request, false, "Could not remove member", jp.create_object(), method_timer);
+
+			reset_user_team_if(member, team_name);
+
+			json data = jp.create_object();
+			data.put_member("team_name", team_name);
+			data.put_member("members", members);
+			return team_call_response(_request, true, "Removed " + member, data, method_timer);
+		}
+
+		virtual json team_members(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Team members denied", jp.create_object(), method_timer);
+
+			std::string team_name = _request["team_name"].as_string();
+			json team = get_team(team_name, get_system_permission());
+			if (not team.object())
+				return team_call_response(_request, false, "Team not found", jp.create_object(), method_timer);
+
+			bool is_owner = user_auth == auth_system or team["team_owner"].as_string() == user_name;
+			bool is_member = false;
+			team_members_without(team, user_name, is_member);
+			if (not is_owner and not is_member)
+				return team_call_response(_request, false, "You are not a member of " + team_name, jp.create_object(), method_timer);
+
+			json data = jp.create_object();
+			data.put_member("team_name", team_name);
+			data.put_member("team_owner", team["team_owner"].as_string());
+			json members = team["members"];
+			data.put_member("members", members.array() ? members.clone() : jp.create_array());
+
+			if (is_owner) {
+				json pending = jp.create_array();
+				date_time now = date_time::utc_now();
+				for (auto inv : find_team_invites(team_name)) {
+					if (inv["status"].as_string() != "pending" or inv["expires"].as_date_time() < now)
+						continue;
+					json p = jp.create_object();
+					p.put_member("invited_email", inv["invited_email"].as_string());
+					p.put_member("invited_by", inv["invited_by"].as_string());
+					p.put_member("expires", inv["expires"].as_date_time());
+					pending.push_back(p);
+				}
+				data.put_member("pending_invitations", pending);
+			}
+			return team_call_response(_request, true, "Ok", data, method_timer);
 		}
 
 		// this starts a login attempt
