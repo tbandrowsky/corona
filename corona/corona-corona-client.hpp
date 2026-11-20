@@ -532,6 +532,55 @@ namespace corona
 			return result;
 		}
 
+		virtual corona_client_response start_model(std::string _model_name, std::string _run_name = "")
+		{
+			corona_client_response result;
+			json_parser jp;
+			http_client cc;
+			std::string header = "Content-Type: application/json\r\n" + authorization_header;
+			json payload = jp.create_object();
+			payload.put_member("model_name", _model_name);
+			if (not _run_name.empty())
+				payload.put_member("run_name", _run_name);
+			std::string path = base_path + "/corona/model/start/";
+			http_params params = cc.post(host.c_str(), port, path.c_str(), payload, header.c_str());
+			result = params;
+			return result;
+		}
+
+		virtual corona_client_response stop_model(std::string _run_key)
+		{
+			corona_client_response result;
+			json_parser jp;
+			http_client cc;
+			std::string header = "Content-Type: application/json\r\n" + authorization_header;
+			json payload = jp.create_object();
+			payload.put_member("run_key", _run_key);
+			std::string path = base_path + "/corona/model/stop/";
+			http_params params = cc.post(host.c_str(), port, path.c_str(), payload, header.c_str());
+			result = params;
+			return result;
+		}
+
+		// _input_device: "keyboard" or "gamepad0".."gamepad3".  _messages: a json array (one input frame),
+		// or an empty array to just fetch the state.
+		virtual corona_client_response send_message(std::string _run_key, std::string _input_device, json _messages)
+		{
+			corona_client_response result;
+			json_parser jp;
+			http_client cc;
+			std::string header = "Content-Type: application/json\r\n" + authorization_header;
+			json payload = jp.create_object();
+			payload.put_member("run_key", _run_key);
+			payload.put_member("input_device", _input_device);
+			if (_messages.array() and _messages.size() > 0)
+				payload.put_member("messages", _messages);
+			std::string path = base_path + "/corona/model/send_message/";
+			http_params params = cc.post(host.c_str(), port, path.c_str(), payload, header.c_str());
+			result = params;
+			return result;
+		}
+
 		virtual corona_client_response move_item_chest(json move_chest_request)
 		{
 			corona_client_response result;

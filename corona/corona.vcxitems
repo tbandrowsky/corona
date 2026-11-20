@@ -42,6 +42,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-cryptography.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-data-block.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-database-engine.hpp" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)corona-model-host.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-datatransfer.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-direct2dcontext.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-direct2dcontextbase.hpp" />

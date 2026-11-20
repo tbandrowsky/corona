@@ -1644,9 +1644,24 @@ namespace corona
 				"field_name:" : "model_description",
 				"field_type" : "string",		
 				"label":"Model Description"
+			},
+			"model_type" :  {
+				"field_name:" : "model_type",
+				"field_type" : "string",
+				"label":"Model Type"
+			},
+			"start_cost" :  {
+				"field_name:" : "start_cost",
+				"field_type" : "int64",
+				"label":"Start Cost in Zennies"
+			},
+			"tick_ms" :  {
+				"field_name:" : "tick_ms",
+				"field_type" : "int64",
+				"label":"Tick Milliseconds"
 			}
 	},
-	"field_order" : ["model_name", "model_description"],
+	"field_order" : ["model_name", "model_description", "model_type", "start_cost", "tick_ms"],
 	"indexes" : {
         "sys_model_name": {
           "index_keys": [ "model_name" ]
@@ -1698,12 +1713,24 @@ namespace corona
 				"field_name:" : "run_description",
 				"field_type" : "string",		
 				"label":"Run Description"
-			}
+			},
+			"run_key" :  { "field_name:" : "run_key", "field_type" : "string", "label":"Run Key" },
+			"team_name" :  { "field_name:" : "team_name", "field_type" : "string", "label":"Team" },
+			"started_by" :  { "field_name:" : "started_by", "field_type" : "string", "label":"Started By" },
+			"status" :  { "field_name:" : "status", "field_type" : "string", "label":"Status" },
+			"started" :  { "field_name:" : "started", "field_type" : "datetime", "label":"Started" },
+			"stopped" :  { "field_name:" : "stopped", "field_type" : "datetime", "label":"Stopped" },
+			"stopped_by" :  { "field_name:" : "stopped_by", "field_type" : "string", "label":"Stopped By" },
+			"stop_reason" :  { "field_name:" : "stop_reason", "field_type" : "string", "label":"Stop Reason" },
+			"zennies_spent" :  { "field_name:" : "zennies_spent", "field_type" : "int64", "label":"Zennies Spent" }
 	},
-	"field_order" : ["model_name", "model_description", "run_name", "run_description"],
+	"field_order" : ["model_name", "model_description", "run_name", "run_description", "run_key", "team_name", "started_by", "status", "started", "stopped", "stopped_by", "stop_reason", "zennies_spent"],
 	"indexes" : {
         "sys_model_run_name": {
           "index_keys": [ "run_name" ]
+        },
+        "sys_model_run_key": {
+          "index_keys": [ "run_key" ]
         }
 	}
 }
@@ -3442,6 +3469,7 @@ private:
 				return;
             }
 			shutdown_in_progress = true;
+			models.shutdown();
 			while (calls_in_progress.load() != 0) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
 			}
@@ -8077,6 +8105,301 @@ grant_type=authorization_code
 			result.put_member(message_field, message);
 			result.put_member("retry", not done);
 			return result;
+		}
+
+		// ------------------------------------------------------------------
+		// Model runs
+		//
+		// model/start/        {model_name, run_name}  spends the model's start_cost in zennies,
+		//                     creates a sys_model_run for the caller's current team, starts it
+		// model/stop/         {run_key}  the player who started it, the team owner, or the system user
+		// model/send_message/ {run_key, input_device, message | messages: [...]}
+		//                     any member of the run's team; input_device is keyboard or gamepad0..3.
+		//                     With no message it just returns the current state, so it doubles as a poll.
+		// ------------------------------------------------------------------
+
+		model_host models;
+
+		static const int max_model_message_bytes = 16384;
+
+		json find_model(const std::string& _model_name)
+		{
+			json_parser jp;
+			json key = jp.create_object();
+			key.put_member("model_name", _model_name);
+			json query_details = jp.create_object();
+			query_details.put_member("class_name", std::string("sys_model"));
+			query_details.put_member("filter", key);
+			json all = query_class(default_user, query_details);
+			if (all[success_field].as_bool()) {
+				json list = all[data_field];
+				if (list.array()) {
+					for (int i = 0; i < list.size(); i++) {
+						json m = list.get_element(i);
+						if (m["model_name"].as_string() == _model_name)
+							return m;
+					}
+				}
+			}
+			return jp.create_object();
+		}
+
+		json find_model_run(const std::string& _run_key)
+		{
+			json_parser jp;
+			json key = jp.create_object();
+			key.put_member("run_key", _run_key);
+			json query_details = jp.create_object();
+			query_details.put_member("class_name", std::string("sys_model_run"));
+			query_details.put_member("filter", key);
+			json all = query_class(default_user, query_details);
+			if (all[success_field].as_bool()) {
+				json list = all[data_field];
+				if (list.array()) {
+					for (int i = 0; i < list.size(); i++) {
+						json r = list.get_element(i);
+						if (r["run_key"].as_string() == _run_key)
+							return r;
+					}
+				}
+			}
+			return jp.create_object();
+		}
+
+		bool update_model_run(json& _run_record, json _changes)
+		{
+			_changes.put_member(class_name_field, _run_record[class_name_field].as_string().empty() ? std::string("sys_model_run") : _run_record[class_name_field].as_string());
+			_changes.put_member_i64(object_id_field, _run_record[object_id_field].as_int64_t());
+			json r = put_object(create_system_request(_changes, default_user));
+			return r[success_field].as_bool();
+		}
+
+		void mark_run_stopped(json& _run_record, const std::string& _stopped_by, const std::string& _reason)
+		{
+			json_parser jp;
+			json changes = jp.create_object();
+			changes.put_member("status", std::string("stopped"));
+			changes.put_member("stopped", date_time::utc_now());
+			changes.put_member("stopped_by", _stopped_by);
+			changes.put_member("stop_reason", _reason);
+			update_model_run(_run_record, changes);
+		}
+
+		// may this user act in this team?  current team, home team, or any team in allowed_teams
+		bool user_in_team(const std::string& _user_name, const std::string& _team_name)
+		{
+			if (_team_name.empty())
+				return false;
+			json user = get_user(_user_name);
+			if (not user.object())
+				return false;
+			if (user["team_name"].as_string() == _team_name or user["home_team_name"].as_string() == _team_name)
+				return true;
+			json allowed = user["allowed_teams"];
+			if (allowed.array()) {
+				for (int i = 0; i < allowed.size(); i++) {
+					if (allowed.get_element(i).as_string() == _team_name)
+						return true;
+				}
+			}
+			return false;
+		}
+
+		virtual json start_model(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Denied", jp.create_object(), method_timer);
+
+			json user = get_user(user_name);
+			std::string team_name = user["team_name"].as_string();
+			if (team_name.empty())
+				return team_call_response(_request, false, "Select a team before starting a model", jp.create_object(), method_timer);
+
+			std::string model_name = _request["model_name"].as_string();
+			json model = find_model(model_name);
+			if (not model.object())
+				return team_call_response(_request, false, "Model not found", jp.create_object(), method_timer);
+
+			std::string model_type = model["model_type"].as_string();
+			if (model_type.empty() or not models.has_model_type(model_type))
+				return team_call_response(_request, false, "Model '" + model_name + "' has no runnable model_type", jp.create_object(), method_timer);
+
+			int64_t cost = model["start_cost"].as_int64_t();
+			if (cost < 0)
+				cost = 0;
+			int64_t tick_ms = model["tick_ms"].as_int64_t();
+			if (tick_ms <= 0)
+				tick_ms = 50;
+
+			std::string run_key = get_random_code(16) + get_random_code(16);
+			std::string run_name = _request["run_name"].as_string();
+			if (run_name.empty())
+				run_name = model_name;
+
+			int64_t balance_after = user["zenny_balance"].as_int64_t();
+			if (cost > 0) {
+				std::string spend_error;
+				if (not zenny_spend(user_name, cost, "start " + model_name, "model:" + run_key, balance_after, spend_error))
+					return team_call_response(_request, false, spend_error, jp.create_object(), method_timer);
+			}
+
+			json run_record = jp.create_object();
+			run_record.put_member(class_name_field, std::string("sys_model_run"));
+			run_record.put_member("model_name", model_name);
+			run_record.put_member("model_description", model["model_description"].as_string());
+			run_record.put_member("run_name", run_name);
+			run_record.put_member("run_description", _request["run_description"].as_string());
+			run_record.put_member("run_key", run_key);
+			run_record.put_member("team_name", team_name);
+			run_record.put_member("started_by", user_name);
+			run_record.put_member("status", std::string("running"));
+			run_record.put_member("started", date_time::utc_now());
+			run_record.put_member_i64("zennies_spent", cost);
+			json put_result = put_object(create_system_request(run_record, default_user));
+
+			std::string start_error;
+			std::shared_ptr<model_run> run;
+			if (put_result[success_field].as_bool()) {
+				run = models.start_run(model_type, model, run_record, run_key, team_name, user_name, (double)tick_ms / 1000.0, start_error);
+			}
+			else {
+				start_error = "Could not create the run record";
+			}
+
+			if (not run) {
+				if (cost > 0) {
+					std::string refund_error;
+					zenny_adjust(user_name, cost, "refund " + model_name, "model:" + run_key, default_user, balance_after, refund_error);
+				}
+				json stored = find_model_run(run_key);
+				if (stored.object()) {
+					json changes = jp.create_object();
+					changes.put_member("status", std::string("failed"));
+					changes.put_member("stop_reason", start_error);
+					update_model_run(stored, changes);
+				}
+				return team_call_response(_request, false, start_error, jp.create_object(), method_timer);
+			}
+
+			json data = jp.create_object();
+			data.put_member("run_key", run_key);
+			data.put_member("run_name", run_name);
+			data.put_member("model_name", model_name);
+			data.put_member("team_name", team_name);
+			data.put_member_i64("zennies_spent", cost);
+			data.put_member_i64("zenny_balance", balance_after);
+			data.put_member("state", run->get_state());
+			return team_call_response(_request, true, "Started " + run_name, data, method_timer);
+		}
+
+		virtual json stop_model(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Denied", jp.create_object(), method_timer);
+
+			std::string run_key = _request["run_key"].as_string();
+			json run_record = run_key.empty() ? jp.create_object() : find_model_run(run_key);
+			if (not run_record.object())
+				return team_call_response(_request, false, "Run not found", jp.create_object(), method_timer);
+
+			std::string team_name = run_record["team_name"].as_string();
+			bool allowed = user_auth == auth_system or run_record["started_by"].as_string() == user_name;
+			if (not allowed) {
+				json team = get_team(team_name, get_system_permission());
+				allowed = team.object() and team["team_owner"].as_string() == user_name;
+			}
+			if (not allowed)
+				return team_call_response(_request, false, "Only the player who started this run or the team owner can stop it", jp.create_object(), method_timer);
+
+			if (run_record["status"].as_string() != "running")
+				return team_call_response(_request, false, "Run is already " + run_record["status"].as_string(), jp.create_object(), method_timer);
+
+			models.stop_run(run_key);
+			mark_run_stopped(run_record, user_name, "stopped");
+
+			json data = jp.create_object();
+			data.put_member("run_key", run_key);
+			data.put_member("status", std::string("stopped"));
+			return team_call_response(_request, true, "Stopped", data, method_timer);
+		}
+
+		virtual json send_message(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Denied", jp.create_object(), method_timer);
+
+			std::string run_key = _request["run_key"].as_string();
+			auto run = run_key.empty() ? nullptr : models.find_run(run_key);
+			if (not run) {
+				// the record may still say running after a server restart
+				json run_record = run_key.empty() ? jp.create_object() : find_model_run(run_key);
+				if (run_record.object() and run_record["status"].as_string() == "running")
+					mark_run_stopped(run_record, default_user, "not running on this server");
+				return team_call_response(_request, false, "Run is not active", jp.create_object(), method_timer);
+			}
+
+			if (not user_in_team(user_name, run->team_name))
+				return team_call_response(_request, false, "You are not on this run's team", jp.create_object(), method_timer);
+
+			// collect messages: "message" (one) or "messages" (a batch, e.g. one input frame)
+			std::vector<json> incoming;
+			if (_request.has_member("messages") and _request["messages"].array()) {
+				json list = _request["messages"];
+				for (int i = 0; i < list.size(); i++)
+					incoming.push_back(list.get_element(i));
+			}
+			else if (_request.has_member("message")) {
+				incoming.push_back(_request["message"]);
+			}
+
+			int queued = 0;
+			if (not incoming.empty()) {
+				std::string input_device = _request["input_device"].as_string();
+				if (input_device.empty())
+					input_device = "keyboard";
+				if (not is_valid_input_device(input_device))
+					return team_call_response(_request, false, "input_device must be keyboard or gamepad0..gamepad3", jp.create_object(), method_timer);
+
+				size_t total_bytes = 0;
+				for (auto& m : incoming)
+					total_bytes += m.to_json().size();
+				if (total_bytes > max_model_message_bytes)
+					return team_call_response(_request, false, "Messages too large", jp.create_object(), method_timer);
+
+				player_key player;
+				player.user_name = user_name;
+				player.input_device = input_device;
+				for (auto& m : incoming) {
+					if (not run->post(player, m))
+						break;
+					queued++;
+				}
+				run->wake();
+				if (queued < (int)incoming.size())
+					return team_call_response(_request, false, std::format("Run is busy; {0} of {1} messages queued", queued, incoming.size()), jp.create_object(), method_timer);
+			}
+
+			json data = jp.create_object();
+			data.put_member("run_key", run_key);
+			data.put_member_i64("queued", queued);
+			// state as of the last processed input; this call's messages show up on the next poll
+			data.put_member("state", run->get_state());
+			return team_call_response(_request, true, "Ok", data, method_timer);
 		}
 
 		// this starts a login attempt

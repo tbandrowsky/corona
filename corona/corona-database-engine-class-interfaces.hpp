@@ -199,6 +199,9 @@ namespace corona {
 		virtual json zenny_buy(json _zenny_buy_request) = 0;
 		virtual json zenny_purchase_status(json _zenny_purchase_status_request) = 0;
 		virtual json paypal_webhook(json _paypal_webhook_request) = 0;
+		virtual json start_model(json _start_model_request) = 0;
+		virtual json stop_model(json _stop_model_request) = 0;
+		virtual json send_message(json _send_message_request) = 0;
 
 		virtual json edit_object(json _edit_object_request) = 0;
 		virtual json run_object(json _edit_object_request) = 0;

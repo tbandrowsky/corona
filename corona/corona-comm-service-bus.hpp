@@ -989,6 +989,51 @@ namespace corona
 				_request.send_response(200, "Ok", fn_response);
 			};
 
+		http_handler_function corona_start_model = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->start_model(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_stop_model = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->stop_model(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_send_message = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->send_message(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
 		http_handler_function corona_objects_get = [this](http_action_request _request)->void {
 			json parsed_request = parse_request(_request.request);
 			if (parsed_request.error()) {
@@ -1815,6 +1860,12 @@ Bind team invitations and membership
 						  R"({ "type": "object", "properties": { "package_id": { "type": "string" } } })", &corona_zenny_buy },
 						{ "zenny/purchase_status/", "zenny_purchase_status", "Status of a purchase. Checks with PayPal and credits zennies once payment completes.",
 						  R"({ "type": "object", "properties": { "purchase_key": { "type": "string" } } })", &corona_zenny_purchase_status },
+						{ "model/start/", "start_model", "Starts a run of a model for the caller's current team. Spends the model's start_cost in zennies.",
+						  R"({ "type": "object", "properties": { "model_name": { "type": "string" }, "run_name": { "type": "string" }, "run_description": { "type": "string" } } })", &corona_start_model },
+						{ "model/stop/", "stop_model", "Stops a run. Allowed for the player who started it, the team owner, or the system user.",
+						  R"({ "type": "object", "properties": { "run_key": { "type": "string" } } })", &corona_stop_model },
+						{ "model/send_message/", "send_message", "Sends input to a run from one input device (keyboard, gamepad0..gamepad3). With no message, returns the run's state.",
+						  R"({ "type": "object", "properties": { "run_key": { "type": "string" }, "input_device": { "type": "string" }, "message": { "type": "object" }, "messages": { "type": "array" } } })", &corona_send_message },
 						{ "paypal/webhook/", "paypal_webhook", "PayPal webhook receiver. Register this url in the PayPal developer dashboard.",
 						  R"({ "type": "object" })", &corona_paypal_webhook },
 					};

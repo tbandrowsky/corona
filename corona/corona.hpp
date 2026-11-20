@@ -268,6 +268,9 @@ namespace corona {
 
 #include "corona-database-engine-class-implementation.hpp"
 
+// server-side model runs (start_model / send_message / stop_model)
+#include "corona-model-host.hpp"
+
 // this is the database engine and it lets you create an object database 
 // consisting of multiple classes
 #include "corona-database-engine.hpp"
