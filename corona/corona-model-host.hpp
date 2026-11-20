@@ -52,6 +52,23 @@ namespace corona
 		}
 	};
 
+	class corona_database;
+
+	/// <summary>
+	/// What a model instance works with.  Filled in by the host before start().
+	/// The instance acts in the database as user_name: the player who rented (started) the run.
+	/// </summary>
+	class model_context
+	{
+	public:
+		corona_database* db = nullptr;
+		std::string user_name;
+		std::string team_name;
+		std::string run_key;
+		std::string instance_class_name;
+		int64_t instance_object_id = 0;
+	};
+
 	static bool is_valid_input_device(const std::string& _device)
 	{
 		static const std::set<std::string> devices = { "keyboard", "gamepad0", "gamepad1", "gamepad2", "gamepad3" };
@@ -61,6 +78,9 @@ namespace corona
 	class model_instance
 	{
 	public:
+		// database, renting user, team and run; set by the host before start()
+		model_context context;
+
 		virtual ~model_instance() = default;
 
 		// called once, before any message.  _model is the sys_model, _run the sys_model_run,
@@ -414,7 +434,7 @@ namespace corona
 		// creates, starts and registers a run.  Returns nullptr and sets _error on failure.
 		std::shared_ptr<model_run> start_run(const std::string& _model_type, json _model, json _run, json _instance,
 			const std::string& _run_key, const std::string& _team_name, const std::string& _started_by,
-			double _tick_seconds, std::string& _error)
+			double _tick_seconds, corona_database* _db, std::string& _error)
 		{
 			if (shutting_down.load()) {
 				_error = "Server is shutting down";
@@ -450,6 +470,12 @@ namespace corona
 					_error = "Model type '" + _model_type + "' did not create an instance";
 					return nullptr;
 				}
+				run->instance->context.db = _db;
+				run->instance->context.user_name = _started_by;
+				run->instance->context.team_name = _team_name;
+				run->instance->context.run_key = _run_key;
+				run->instance->context.instance_class_name = run->instance_class_name;
+				run->instance->context.instance_object_id = run->instance_object_id;
 				run->begin(_model, _run, _instance);
 			}
 			catch (std::exception& exc) {
