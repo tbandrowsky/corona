@@ -1586,6 +1586,48 @@ namespace corona
 
 			created_classes.put_member("sys_zenny_transaction", true);
 
+			response = create_class(R"(
+{
+	"class_name" : "sys_zenny_purchase",
+	"base_class_name" : "sys_object",
+	"class_description" : "Zenny Purchase",
+	"fields" : {
+			"user_name" :  { "field_name:" : "user_name", "field_type" : "string", "label":"User Name" },
+			"purchase_key" :  { "field_name:" : "purchase_key", "field_type" : "string", "label":"Purchase Key" },
+			"package_id" :  { "field_name:" : "package_id", "field_type" : "string", "label":"Package" },
+			"zennies" :  { "field_name:" : "zennies", "field_type" : "int64", "label":"Zennies" },
+			"price" :  { "field_name:" : "price", "field_type" : "string", "label":"Price" },
+			"currency" :  { "field_name:" : "currency", "field_type" : "string", "label":"Currency" },
+			"status" :  { "field_name:" : "status", "field_type" : "string", "label":"Status" },
+			"paypal_order_id" :  { "field_name:" : "paypal_order_id", "field_type" : "string", "label":"PayPal Order" },
+			"paypal_capture_id" :  { "field_name:" : "paypal_capture_id", "field_type" : "string", "label":"PayPal Capture" },
+			"approve_url" :  { "field_name:" : "approve_url", "field_type" : "string", "label":"Approve Url" }
+	},
+	"field_order" : ["user_name", "purchase_key", "package_id", "zennies", "price", "currency", "status", "paypal_order_id", "paypal_capture_id", "approve_url"],
+	"indexes" : {
+        "sys_zenny_purchase_key": { "index_keys": [ "purchase_key" ] },
+        "sys_zenny_purchase_order": { "index_keys": [ "paypal_order_id" ] }
+	}
+}
+)");
+
+			if (response[success_field].as_bool() == false) {
+				system_monitoring_interface::active_mon->log_warning("create_class sys_zenny_purchase put failed", __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_json<json>(response);
+				std::cout << response.to_json() << std::endl;
+				system_monitoring_interface::active_mon->log_job_stop("create_database", "failed", tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
+				return result;
+			}
+
+			test = classes->get(R"({"class_name":"sys_zenny_purchase"})"_jobject);
+			if (test.empty() or test.error()) {
+				system_monitoring_interface::active_mon->log_warning("could not find class sys_zenny_purchase after creation.", __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_job_stop("create_database", "failed", tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
+				return result;
+			}
+
+			created_classes.put_member("sys_zenny_purchase", true);
+
 
 			response = create_class(R"(
 {
@@ -2963,7 +3005,7 @@ private:
 		{
 			static const std::set<std::string> protected_classes = {
 				"sys_team", "sys_team_invite", "sys_grant", "sys_server", "sys_schema", "sys_dataset", "sys_model_run",
-				"sys_zenny_transaction"
+				"sys_zenny_transaction", "sys_zenny_purchase"
 			};
 			if (protected_classes.contains(_class_name))
 				return true;
@@ -3458,6 +3500,11 @@ private:
 				sendgrid_sender_email = send_grid["SenderEmail"].as_string();
 				user_confirmation_title = send_grid["UserConfirmationTitle"].as_string();
 				this->connections.set_connection("sendgrid", send_grid_api_key);
+			}
+
+			if (_system_config.has_member("PayPal"))
+			{
+				apply_paypal_config(_system_config["PayPal"]);
 			}
 
 			if (_system_config.has_member("Connections"))
@@ -7423,33 +7470,505 @@ grant_type=authorization_code
 			return team_call_response(_request, true, "Ok", data, method_timer);
 		}
 
-		// zenny/grant/ : system user only.  Adds (or with a negative amount, removes) zennies.
-		virtual json zenny_grant(json _request) override
+		// ------------------------------------------------------------------
+		// Buying zennies with PayPal (Orders v2)
+		//
+		// zenny/packages/        lists what can be bought (prices come only from server config)
+		// zenny/buy/             creates a sys_zenny_purchase and a PayPal order, returns the approval url
+		// zenny/purchase_status/ the client polls this after opening the url; it asks PayPal about the order
+		// paypal/webhook/        PayPal calls this; it also asks PayPal about the order
+		//
+		// Neither the client nor the webhook body is trusted to say a payment happened:
+		// process_paypal_order fetches the order from PayPal with our own credentials, captures it if
+		// it is approved, checks the captured amount and custom_id against the purchase record,
+		// and credits zennies exactly once.
+		// ------------------------------------------------------------------
+
+		std::string paypal_mode = "sandbox";
+		std::string paypal_webhook_id;
+		std::string paypal_return_url;
+		std::string paypal_cancel_url;
+		std::string paypal_brand_name;
+		bool paypal_require_webhook_signature = false;
+		json paypal_packages;
+
+		lockable paypal_section;
+		std::string paypal_access_token;
+		date_time paypal_access_token_expires;
+
+		void apply_paypal_config(json _paypal)
+		{
+			json_parser jp;
+			paypal_mode = _paypal["Mode"].as_string();
+			if (paypal_mode.empty())
+				paypal_mode = "sandbox";
+			paypal_webhook_id = _paypal["WebhookId"].as_string();
+			paypal_return_url = _paypal["ReturnUrl"].as_string();
+			paypal_cancel_url = _paypal["CancelUrl"].as_string();
+			paypal_brand_name = _paypal["BrandName"].as_string();
+			paypal_require_webhook_signature = _paypal["RequireWebhookSignature"].as_bool();
+			// ids and secrets may also come from the CONNECTION_PAYPAL_CLIENT_ID / CONNECTION_PAYPAL_CLIENT_SECRET environment variables
+			std::string client_id = _paypal["ClientId"].as_string();
+			std::string client_secret = _paypal["ClientSecret"].as_string();
+			if (not client_id.empty())
+				connections.set_connection("paypal_client_id", client_id);
+			if (not client_secret.empty())
+				connections.set_connection("paypal_client_secret", client_secret);
+			paypal_packages = _paypal["Packages"].array() ? _paypal["Packages"].clone() : jp.create_array();
+		}
+
+		std::string paypal_host()
+		{
+			return paypal_mode == "live" ? "api-m.paypal.com" : "api-m.sandbox.paypal.com";
+		}
+
+		static json parse_http_body(http_params& _params)
+		{
+			json_parser jp;
+			if (_params.response.response_body.is_safe_string()) {
+				json parsed = jp.parse_object(std::string(_params.response.response_body.get_ptr()));
+				if (parsed.object())
+					return parsed;
+			}
+			return jp.create_object();
+		}
+
+		std::string get_paypal_access_token(std::string& _error)
+		{
+			scope_lock lock(paypal_section);
+			date_time now = date_time::utc_now();
+			if (not paypal_access_token.empty() and now < paypal_access_token_expires)
+				return paypal_access_token;
+
+			std::string client_id = connections.get_connection("paypal_client_id");
+			std::string client_secret = connections.get_connection("paypal_client_secret");
+			if (client_id.empty() or client_secret.empty()) {
+				_error = "PayPal is not configured (client id / secret missing)";
+				return "";
+			}
+
+			std::string basic = base64_encode(client_id + ":" + client_secret);
+			std::string headers = "Authorization: Basic " + basic + "\r\nContent-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\n";
+			http_client client;
+			std::string host = paypal_host();
+			http_params params = client.post_text(host.c_str(), 443, "/v1/oauth2/token", "grant_type=client_credentials", headers.c_str());
+			json body = parse_http_body(params);
+			std::string token = body["access_token"].as_string();
+			if (params.response.http_status_code != 200 or token.empty()) {
+				_error = std::format("PayPal token request failed ({0})", params.response.http_status_code);
+				system_monitoring_interface::active_mon->log_warning(_error, __FILE__, __LINE__);
+				return "";
+			}
+			int64_t expires_in = body["expires_in"].as_int64_t();
+			if (expires_in <= 120)
+				expires_in = 300;
+			paypal_access_token = token;
+			// refresh a minute early
+			paypal_access_token_expires = now + time_span((double)(expires_in - 60), time_models::seconds);
+			return paypal_access_token;
+		}
+
+		// _status_code gets the HTTP status; returns the parsed body
+		json paypal_call(const std::string& _verb, const std::string& _path, json _body, const std::string& _request_id, int& _status_code, std::string& _error)
+		{
+			json_parser jp;
+			_status_code = 0;
+			std::string token = get_paypal_access_token(_error);
+			if (token.empty())
+				return jp.create_object();
+
+			std::string headers = "Authorization: Bearer " + token + "\r\nContent-Type: application/json\r\nAccept: application/json\r\n";
+			if (not _request_id.empty())
+				headers += "PayPal-Request-Id: " + _request_id + "\r\n";
+
+			http_client client;
+			std::string host = paypal_host();
+			std::string body_text = _body.object() ? _body.to_json() : std::string("{}");
+			http_params params = (_verb == "GET")
+				? client.get(host.c_str(), 443, _path.c_str(), headers.c_str())
+				: client.post_text(host.c_str(), 443, _path.c_str(), body_text, headers.c_str());
+
+			_status_code = params.response.http_status_code;
+			json result = parse_http_body(params);
+			if (_status_code < 200 or _status_code > 299) {
+				_error = std::format("PayPal {0} {1} returned {2}", _verb, _path, _status_code);
+				system_monitoring_interface::active_mon->log_warning(_error, __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_json(result);
+			}
+			return result;
+		}
+
+		json find_zenny_package(const std::string& _package_id)
+		{
+			json_parser jp;
+			if (paypal_packages.array()) {
+				for (int i = 0; i < paypal_packages.size(); i++) {
+					json pk = paypal_packages.get_element(i);
+					if (pk["package_id"].as_string() == _package_id)
+						return pk;
+				}
+			}
+			return jp.create_object();
+		}
+
+		json find_zenny_purchase(const std::string& _field, const std::string& _value)
+		{
+			json_parser jp;
+			json key = jp.create_object();
+			key.put_member(_field, _value);
+			json query_details = jp.create_object();
+			query_details.put_member("class_name", std::string("sys_zenny_purchase"));
+			query_details.put_member("filter", key);
+			json all = query_class(default_user, query_details);
+			if (all[success_field].as_bool()) {
+				json list = all[data_field];
+				if (list.array()) {
+					for (int i = 0; i < list.size(); i++) {
+						json p = list.get_element(i);
+						if (p[_field].as_string() == _value)
+							return p;
+					}
+				}
+			}
+			return jp.create_object();
+		}
+
+		bool update_zenny_purchase(json& _purchase, json _changes)
+		{
+			_changes.put_member(class_name_field, std::string("sys_zenny_purchase"));
+			_changes.put_member_i64(object_id_field, _purchase[object_id_field].as_int64_t());
+			json r = put_object(create_system_request(_changes, default_user));
+			return r[success_field].as_bool();
+		}
+
+		json purchase_for_client(json& _purchase)
+		{
+			json_parser jp;
+			json p = jp.create_object();
+			p.put_member("purchase_key", _purchase["purchase_key"].as_string());
+			p.put_member("package_id", _purchase["package_id"].as_string());
+			p.put_member_i64("zennies", _purchase["zennies"].as_int64_t());
+			p.put_member("price", _purchase["price"].as_string());
+			p.put_member("currency", _purchase["currency"].as_string());
+			p.put_member("status", _purchase["status"].as_string());
+			p.put_member("approve_url", _purchase["approve_url"].as_string());
+			return p;
+		}
+
+		/// <summary>
+		/// Asks PayPal about an order, captures it if approved, and credits the purchase once.
+		/// Returns false only for failures worth retrying (PayPal unreachable and the like).
+		/// </summary>
+		bool process_paypal_order(const std::string& _order_id, std::string& _message)
+		{
+			scope_lock lock(paypal_section);
+			json_parser jp;
+
+			json purchase = find_zenny_purchase("paypal_order_id", _order_id);
+			if (not purchase.object()) {
+				_message = "No purchase for that order on this server";
+				return true;
+			}
+			std::string status = purchase["status"].as_string();
+			if (status == "completed" or status == "failed") {
+				_message = "Purchase already " + status;
+				return true;
+			}
+
+			int http_status = 0;
+			std::string error;
+			json order = paypal_call("GET", "/v2/checkout/orders/" + _order_id, jp.create_object(), "", http_status, error);
+			if (http_status < 200 or http_status > 299) {
+				_message = error;
+				return false;
+			}
+
+			std::string order_status = order["status"].as_string();
+			if (order_status == "APPROVED") {
+				json captured = paypal_call("POST", "/v2/checkout/orders/" + _order_id + "/capture", jp.create_object(),
+					"capture-" + purchase["purchase_key"].as_string(), http_status, error);
+				if (http_status == 422) {
+					// e.g. declined instrument; the buyer has to try again
+					update_zenny_purchase(purchase, R"({"status":"failed"})"_jobject);
+					_message = "PayPal could not capture the payment";
+					return true;
+				}
+				if (http_status < 200 or http_status > 299) {
+					_message = error;
+					return false;
+				}
+				order = captured;
+				order_status = order["status"].as_string();
+			}
+
+			if (order_status != "COMPLETED") {
+				// CREATED / PAYER_ACTION_REQUIRED / SAVED etc: the buyer hasn't finished yet
+				_message = "Waiting for the buyer (" + order_status + ")";
+				return true;
+			}
+
+			json unit = order["purchase_units"].get_first_element();
+			json capture = unit["payments"]["captures"].get_first_element();
+			std::string capture_status = capture["status"].as_string();
+			std::string capture_id = capture["id"].as_string();
+			std::string paid_value = capture["amount"]["value"].as_string();
+			std::string paid_currency = capture["amount"]["currency_code"].as_string();
+			std::string custom_id = capture["custom_id"].as_string();
+			if (custom_id.empty())
+				custom_id = unit["custom_id"].as_string();
+
+			if (capture_status == "PENDING") {
+				_message = "Payment is pending at PayPal";
+				return true;
+			}
+			if (capture_status != "COMPLETED") {
+				update_zenny_purchase(purchase, R"({"status":"failed"})"_jobject);
+				_message = "Payment " + capture_status;
+				return true;
+			}
+			if (custom_id != purchase["purchase_key"].as_string()
+				or paid_value != purchase["price"].as_string()
+				or paid_currency != purchase["currency"].as_string()) {
+				json changes = jp.create_object();
+				changes.put_member("status", std::string("review"));
+				changes.put_member("paypal_capture_id", capture_id);
+				update_zenny_purchase(purchase, changes);
+				_message = std::format("Captured {0} {1} does not match the purchase; needs review", paid_value, paid_currency);
+				system_monitoring_interface::active_mon->log_warning(_message, __FILE__, __LINE__);
+				return true;
+			}
+
+			int64_t balance_after = 0;
+			std::string zenny_error;
+			std::string user_name = purchase[user_name_field].as_string();
+			int64_t zennies = purchase["zennies"].as_int64_t();
+			if (not zenny_adjust(user_name, zennies, "purchase", "paypal:" + capture_id, "paypal", balance_after, zenny_error)) {
+				_message = "Paid, but zennies could not be credited yet: " + zenny_error;
+				return false;
+			}
+
+			json changes = jp.create_object();
+			changes.put_member("status", std::string("completed"));
+			changes.put_member("paypal_capture_id", capture_id);
+			update_zenny_purchase(purchase, changes);
+			_message = std::format("Added {0} zennies", zennies);
+			return true;
+		}
+
+		// zenny/packages/
+		virtual json zenny_packages(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Denied", jp.create_object(), method_timer);
+			json data = jp.create_object();
+			data.put_member("packages", paypal_packages.array() ? paypal_packages.clone() : jp.create_array());
+			return team_call_response(_request, true, "Ok", data, method_timer);
+		}
+
+		// zenny/buy/ {package_id}
+		virtual json zenny_buy(json _request) override
 		{
 			timer method_timer;
 			json_parser jp;
 			read_scope_lock my_lock(database_lock);
 
 			std::string user_name, user_auth;
-			if (not check_message(_request, { auth_general }, user_name, user_auth) or user_auth != auth_system)
-				return team_call_response(_request, false, "Only the system user can grant zennies", jp.create_object(), method_timer);
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Denied", jp.create_object(), method_timer);
 
-			std::string target = _request["target_user_name"].as_string();
-			int64_t amount = _request["amount"].as_int64_t();
-			std::string reason = _request["reason"].as_string();
-			if (reason.empty())
-				reason = "grant";
-			if (target.empty() or amount == 0)
-				return team_call_response(_request, false, "target_user_name and a non-zero amount are required", jp.create_object(), method_timer);
+			json package = find_zenny_package(_request["package_id"].as_string());
+			if (not package.object())
+				return team_call_response(_request, false, "Unknown package", jp.create_object(), method_timer);
 
-			int64_t balance_after = 0;
+			int64_t zennies = package["zennies"].as_int64_t();
+			std::string price = package["price"].as_string();
+			std::string currency = package["currency"].as_string();
+			if (currency.empty())
+				currency = "USD";
+			if (zennies <= 0 or price.empty())
+				return team_call_response(_request, false, "Package is misconfigured", jp.create_object(), method_timer);
+
+			std::string purchase_key = get_random_code(16) + get_random_code(16);
+
+			json purchase = jp.create_object();
+			purchase.put_member(class_name_field, std::string("sys_zenny_purchase"));
+			purchase.put_member(user_name_field, user_name);
+			purchase.put_member("purchase_key", purchase_key);
+			purchase.put_member("package_id", package["package_id"].as_string());
+			purchase.put_member_i64("zennies", zennies);
+			purchase.put_member("price", price);
+			purchase.put_member("currency", currency);
+			purchase.put_member("status", std::string("created"));
+			json put_result = put_object(create_system_request(purchase, default_user));
+			if (not put_result[success_field].as_bool())
+				return team_call_response(_request, false, "Could not create purchase", jp.create_object(), method_timer);
+
+			json order = jp.create_object();
+			order.put_member("intent", std::string("CAPTURE"));
+			json units = jp.create_array();
+			json unit = jp.create_object();
+			unit.put_member("reference_id", purchase_key);
+			unit.put_member("custom_id", purchase_key);
+			unit.put_member("description", std::format("{0} zennies", zennies));
+			json amount = jp.create_object();
+			amount.put_member("currency_code", currency);
+			amount.put_member("value", price);
+			unit.put_member("amount", amount);
+			units.push_back(unit);
+			order.put_member("purchase_units", units);
+
+			json context = jp.create_object();
+			if (not paypal_brand_name.empty())
+				context.put_member("brand_name", paypal_brand_name);
+			context.put_member("shipping_preference", std::string("NO_SHIPPING"));
+			context.put_member("user_action", std::string("PAY_NOW"));
+			if (not paypal_return_url.empty())
+				context.put_member("return_url", paypal_return_url);
+			if (not paypal_cancel_url.empty())
+				context.put_member("cancel_url", paypal_cancel_url);
+			json paypal_source = jp.create_object();
+			paypal_source.put_member("experience_context", context);
+			json payment_source = jp.create_object();
+			payment_source.put_member("paypal", paypal_source);
+			order.put_member("payment_source", payment_source);
+
+			int http_status = 0;
 			std::string error;
-			bool ok = zenny_adjust(target, amount, reason, "", user_name, balance_after, error);
+			json created = paypal_call("POST", "/v2/checkout/orders", order, "order-" + purchase_key, http_status, error);
+			std::string order_id = created["id"].as_string();
+
+			std::string approve_url;
+			json links = created["links"];
+			if (links.array()) {
+				for (int i = 0; i < links.size(); i++) {
+					json l = links.get_element(i);
+					std::string rel = l["rel"].as_string();
+					if (rel == "payer-action" or rel == "approve") {
+						approve_url = l["href"].as_string();
+						break;
+					}
+				}
+			}
+
+			json stored = find_zenny_purchase("purchase_key", purchase_key);
+			if (order_id.empty() or approve_url.empty()) {
+				if (stored.object())
+					update_zenny_purchase(stored, R"({"status":"failed"})"_jobject);
+				return team_call_response(_request, false, error.empty() ? "PayPal did not return an approval link" : error, jp.create_object(), method_timer);
+			}
+
+			json changes = jp.create_object();
+			changes.put_member("paypal_order_id", order_id);
+			changes.put_member("approve_url", approve_url);
+			changes.put_member("status", std::string("pending"));
+			if (stored.object())
+				update_zenny_purchase(stored, changes);
 
 			json data = jp.create_object();
-			data.put_member(user_name_field, target);
-			data.put_member_i64("zenny_balance", balance_after);
-			return team_call_response(_request, ok, ok ? "Ok" : error, data, method_timer);
+			data.put_member("purchase_key", purchase_key);
+			data.put_member("approve_url", approve_url);
+			data.put_member_i64("zennies", zennies);
+			data.put_member("price", price);
+			data.put_member("currency", currency);
+			data.put_member("status", std::string("pending"));
+			return team_call_response(_request, true, "Open approve_url to pay", data, method_timer);
+		}
+
+		// zenny/purchase_status/ {purchase_key}
+		virtual json zenny_purchase_status(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Denied", jp.create_object(), method_timer);
+
+			std::string purchase_key = _request["purchase_key"].as_string();
+			json purchase = purchase_key.empty() ? jp.create_object() : find_zenny_purchase("purchase_key", purchase_key);
+			if (not purchase.object() or purchase[user_name_field].as_string() != user_name)
+				return team_call_response(_request, false, "Purchase not found", jp.create_object(), method_timer);
+
+			std::string message = "Ok";
+			std::string order_id = purchase["paypal_order_id"].as_string();
+			std::string status = purchase["status"].as_string();
+			if (not order_id.empty() and status == "pending") {
+				process_paypal_order(order_id, message);
+				purchase = find_zenny_purchase("purchase_key", purchase_key);
+			}
+
+			json data = purchase_for_client(purchase);
+			json user = get_user(user_name, false);
+			data.put_member_i64("zenny_balance", user["zenny_balance"].as_int64_t());
+			return team_call_response(_request, true, message, data, method_timer);
+		}
+
+		/// <summary>
+		/// paypal/webhook/.  _request is { "event": the parsed body, "headers": { paypal header name (lower case): value } }.
+		/// Returns { success, retry }: retry true means answer non-2xx so PayPal sends it again.
+		/// </summary>
+		virtual json paypal_webhook(json _request) override
+		{
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			json result = jp.create_object();
+			result.put_member(success_field, true);
+			result.put_member("retry", false);
+
+			json event = _request["event"];
+			json headers = _request["headers"];
+			std::string event_type = event["event_type"].as_string();
+			json resource = event["resource"];
+
+			// signature check by postback.  The decision to credit never rests on it (see process_paypal_order),
+			// but it is logged, and can be made mandatory with "RequireWebhookSignature": true.
+			bool signature_ok = false;
+			if (not paypal_webhook_id.empty()) {
+				json verify = jp.create_object();
+				verify.put_member("auth_algo", headers["paypal-auth-algo"].as_string());
+				verify.put_member("cert_url", headers["paypal-cert-url"].as_string());
+				verify.put_member("transmission_id", headers["paypal-transmission-id"].as_string());
+				verify.put_member("transmission_sig", headers["paypal-transmission-sig"].as_string());
+				verify.put_member("transmission_time", headers["paypal-transmission-time"].as_string());
+				verify.put_member("webhook_id", paypal_webhook_id);
+				verify.put_member("webhook_event", event);
+				int http_status = 0;
+				std::string error;
+				json verified = paypal_call("POST", "/v1/notifications/verify-webhook-signature", verify, "", http_status, error);
+				signature_ok = verified["verification_status"].as_string() == "SUCCESS";
+			}
+			if (not signature_ok) {
+				system_monitoring_interface::active_mon->log_warning(std::format("PayPal webhook {0} signature not verified", event_type), __FILE__, __LINE__);
+				if (paypal_require_webhook_signature) {
+					result.put_member(success_field, false);
+					result.put_member(message_field, std::string("signature not verified"));
+					return result;
+				}
+			}
+
+			std::string order_id;
+			if (event_type == "CHECKOUT.ORDER.APPROVED" or event_type == "CHECKOUT.ORDER.COMPLETED") {
+				order_id = resource["id"].as_string();
+			}
+			else if (event_type.starts_with("PAYMENT.CAPTURE.")) {
+				order_id = resource["supplementary_data"]["related_ids"]["order_id"].as_string();
+			}
+
+			if (order_id.empty()) {
+				result.put_member(message_field, "ignored " + event_type);
+				return result;
+			}
+
+			std::string message;
+			bool done = process_paypal_order(order_id, message);
+			result.put_member(message_field, message);
+			result.put_member("retry", not done);
+			return result;
 		}
 
 		// this starts a login attempt

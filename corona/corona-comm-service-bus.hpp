@@ -904,7 +904,7 @@ namespace corona
 			_request.send_response(200, "Ok", fn_response);
 			};
 
-		http_handler_function corona_zenny_grant = [this](http_action_request _request)->void {
+		http_handler_function corona_zenny_packages = [this](http_action_request _request)->void {
 			json parsed_request = parse_request(_request.request);
 			if (parsed_request.error()) {
 				http_response error_response = create_response(500, parsed_request);
@@ -914,9 +914,79 @@ namespace corona
 			std::string token = get_token(_request);
 			parsed_request.put_member(token_field, token);
 			local_db->scrub_object(parsed_request);
-			json fn_response = local_db->zenny_grant(parsed_request);
+			json fn_response = local_db->zenny_packages(parsed_request);
 			http_response response = create_response(200, fn_response);
 			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_zenny_buy = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->zenny_buy(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_zenny_purchase_status = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->zenny_purchase_status(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		// PayPal webhook: no user token.  Passes the parsed event and the PayPal-* headers to the engine.
+		http_handler_function corona_paypal_webhook = [this](http_action_request _request)->void {
+			json_parser jp;
+			json parsed_event = parse_request(_request.request);
+			if (parsed_event.error() or not parsed_event.object()) {
+				_request.send_response(400, "Bad request", jp.create_object());
+				return;
+			}
+			json headers = jp.create_object();
+			std::istringstream lines(_request.request.headers);
+			std::string line;
+			while (std::getline(lines, line)) {
+				if (not line.empty() and line.back() == '\r')
+					line.pop_back();
+				auto colon = line.find(':');
+				if (colon == std::string::npos)
+					continue;
+				std::string name = line.substr(0, colon);
+				std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+				if (not name.starts_with("paypal-"))
+					continue;
+				std::string value = line.substr(colon + 1);
+				while (not value.empty() and value.front() == ' ')
+					value.erase(0, 1);
+				headers.put_member(name, value);
+			}
+			json request = jp.create_object();
+			request.put_member("event", parsed_event);
+			request.put_member("headers", headers);
+			json fn_response = local_db->paypal_webhook(request);
+			bool retry = fn_response["retry"].as_bool();
+			bool ok = fn_response[success_field].as_bool();
+			if (retry)
+				_request.send_response(503, "Retry", fn_response);
+			else if (not ok)
+				_request.send_response(400, "Rejected", fn_response);
+			else
+				_request.send_response(200, "Ok", fn_response);
 			};
 
 		http_handler_function corona_objects_get = [this](http_action_request _request)->void {
@@ -1739,8 +1809,14 @@ Bind team invitations and membership
 						  R"({ "type": "object", "properties": { "team_name": { "type": "string" } } })", &corona_team_members },
 						{ "user/zennies/", "user_zennies", "The signed in user's zenny balance and recent transactions, newest first.",
 						  R"({ "type": "object", "properties": { "limit": { "type": "integer" } } })", &corona_user_zennies },
-						{ "zenny/grant/", "zenny_grant", "System user only. Adds zennies to a user, or removes them with a negative amount.",
-						  R"({ "type": "object", "properties": { "target_user_name": { "type": "string" }, "amount": { "type": "integer" }, "reason": { "type": "string" } } })", &corona_zenny_grant },
+						{ "zenny/packages/", "zenny_packages", "Zenny packages that can be bought.",
+						  R"({ "type": "object" })", &corona_zenny_packages },
+						{ "zenny/buy/", "zenny_buy", "Starts a PayPal purchase of a zenny package. Open approve_url in a browser, then poll zenny/purchase_status/.",
+						  R"({ "type": "object", "properties": { "package_id": { "type": "string" } } })", &corona_zenny_buy },
+						{ "zenny/purchase_status/", "zenny_purchase_status", "Status of a purchase. Checks with PayPal and credits zennies once payment completes.",
+						  R"({ "type": "object", "properties": { "purchase_key": { "type": "string" } } })", &corona_zenny_purchase_status },
+						{ "paypal/webhook/", "paypal_webhook", "PayPal webhook receiver. Register this url in the PayPal developer dashboard.",
+						  R"({ "type": "object" })", &corona_paypal_webhook },
 					};
 					for (auto& tb : team_bindings) {
 						new_api.path = tb.path;

@@ -487,6 +487,17 @@ namespace corona {
 
 				request.path = sabsPath;
 
+				// keep non-standard headers (e.g. PAYPAL-TRANSMISSION-ID) as "Name: value\r\n" lines
+				for (USHORT uh = 0; uh < _request->Headers.UnknownHeaderCount; uh++) {
+					auto& uhdr = _request->Headers.pUnknownHeaders[uh];
+					if (uhdr.pName and uhdr.pRawValue) {
+						request.headers += std::string(uhdr.pName, uhdr.NameLength);
+						request.headers += ": ";
+						request.headers += std::string(uhdr.pRawValue, uhdr.RawValueLength);
+						request.headers += "\r\n";
+					}
+				}
+
 				buffer_assembler body_builder;
 
 				if (_request->EntityChunkCount)

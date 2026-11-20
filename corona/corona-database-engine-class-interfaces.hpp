@@ -195,7 +195,10 @@ namespace corona {
 		virtual json team_remove_member(json _team_remove_member_request) = 0;
 		virtual json team_members(json _team_members_request) = 0;
 		virtual json user_zennies(json _user_zennies_request) = 0;
-		virtual json zenny_grant(json _zenny_grant_request) = 0;
+		virtual json zenny_packages(json _zenny_packages_request) = 0;
+		virtual json zenny_buy(json _zenny_buy_request) = 0;
+		virtual json zenny_purchase_status(json _zenny_purchase_status_request) = 0;
+		virtual json paypal_webhook(json _paypal_webhook_request) = 0;
 
 		virtual json edit_object(json _edit_object_request) = 0;
 		virtual json run_object(json _edit_object_request) = 0;

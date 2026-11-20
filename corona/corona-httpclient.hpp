@@ -473,6 +473,26 @@ namespace corona
             return params;
         }
 
+        // POST a body as-is; _headers must include Content-Type
+        http_params post_text(const char* _host, int _port, const char* _url, std::string _body, const char* _headers)
+        {
+            http_params params;
+
+            params.request.host = _host;
+            params.request.http_method = "POST";
+            params.request.port = _port;
+            params.request.path = _url;
+            params.request.headers = _headers ? _headers : "";
+            params.request.allowed_types = {
+                "application/json",
+                "text/plain"
+            };
+            params.request.body = buffer(_body.c_str());
+
+            run(params);
+            return params;
+        }
+
         http_params post_form(const char* _host, int _port, const char* _url, const char *_body)
         {
             http_params params;

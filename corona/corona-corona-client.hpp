@@ -496,6 +496,42 @@ namespace corona
 
 		}
 
+		// Starts a PayPal purchase and, if _open_browser, opens the PayPal page.
+		// Keep data["purchase_key"] and poll purchase_status until data["status"] is "completed" or "failed".
+		virtual corona_client_response buy_zennies(std::string _package_id, bool _open_browser = true)
+		{
+			corona_client_response result;
+			json_parser jp;
+			http_client cc;
+			std::string header = "Content-Type: application/json\r\n" + authorization_header;
+			json payload = jp.create_object();
+			payload.put_member("package_id", _package_id);
+			std::string path = base_path + "/corona/zenny/buy/";
+			http_params params = cc.post(host.c_str(), port, path.c_str(), payload, header.c_str());
+			result = params;
+			if (result.success and _open_browser) {
+				std::string url = result.data["approve_url"].as_string();
+				if (url.starts_with("https://")) {
+					::ShellExecuteA(NULL, "open", url.c_str(), NULL, NULL, SW_SHOWNORMAL);
+				}
+			}
+			return result;
+		}
+
+		virtual corona_client_response purchase_status(std::string _purchase_key)
+		{
+			corona_client_response result;
+			json_parser jp;
+			http_client cc;
+			std::string header = "Content-Type: application/json\r\n" + authorization_header;
+			json payload = jp.create_object();
+			payload.put_member("purchase_key", _purchase_key);
+			std::string path = base_path + "/corona/zenny/purchase_status/";
+			http_params params = cc.post(host.c_str(), port, path.c_str(), payload, header.c_str());
+			result = params;
+			return result;
+		}
+
 		virtual corona_client_response move_item_chest(json move_chest_request)
 		{
 			corona_client_response result;
