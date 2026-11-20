@@ -194,6 +194,8 @@ namespace corona {
 		virtual json team_leave(json _team_leave_request) = 0;
 		virtual json team_remove_member(json _team_remove_member_request) = 0;
 		virtual json team_members(json _team_members_request) = 0;
+		virtual json user_zennies(json _user_zennies_request) = 0;
+		virtual json zenny_grant(json _zenny_grant_request) = 0;
 
 		virtual json edit_object(json _edit_object_request) = 0;
 		virtual json run_object(json _edit_object_request) = 0;

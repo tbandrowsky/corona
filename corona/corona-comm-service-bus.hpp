@@ -889,6 +889,36 @@ namespace corona
 			_request.send_response(200, "Ok", fn_response);
 			};
 
+		http_handler_function corona_user_zennies = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->user_zennies(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_zenny_grant = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->zenny_grant(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
 		http_handler_function corona_objects_get = [this](http_action_request _request)->void {
 			json parsed_request = parse_request(_request.request);
 			if (parsed_request.error()) {
@@ -1707,6 +1737,10 @@ Bind team invitations and membership
 						  R"({ "type": "object", "properties": { "team_name": { "type": "string" }, "member_user_name": { "type": "string" } } })", &corona_team_remove_member },
 						{ "team/members/", "team_members", "Lists team members. The owner also sees pending invitations.",
 						  R"({ "type": "object", "properties": { "team_name": { "type": "string" } } })", &corona_team_members },
+						{ "user/zennies/", "user_zennies", "The signed in user's zenny balance and recent transactions, newest first.",
+						  R"({ "type": "object", "properties": { "limit": { "type": "integer" } } })", &corona_user_zennies },
+						{ "zenny/grant/", "zenny_grant", "System user only. Adds zennies to a user, or removes them with a negative amount.",
+						  R"({ "type": "object", "properties": { "target_user_name": { "type": "string" }, "amount": { "type": "integer" }, "reason": { "type": "string" } } })", &corona_zenny_grant },
 					};
 					for (auto& tb : team_bindings) {
 						new_api.path = tb.path;

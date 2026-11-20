@@ -1523,6 +1523,69 @@ namespace corona
 
 			created_classes.put_member("sys_team_invite", true);
 
+			response = create_class(R"(
+{
+	"class_name" : "sys_zenny_transaction",
+	"base_class_name" : "sys_object",
+	"class_description" : "Zenny Transaction",
+	"fields" : {
+			"user_name" :  {
+				"field_name:" : "user_name",
+				"field_type" : "string",
+				"label":"User Name"
+			},
+			"amount" :  {
+				"field_name:" : "amount",
+				"field_type" : "int64",
+				"label":"Amount"
+			},
+			"balance_after" :  {
+				"field_name:" : "balance_after",
+				"field_type" : "int64",
+				"label":"Balance After"
+			},
+			"reason" :  {
+				"field_name:" : "reason",
+				"field_type" : "string",
+				"label":"Reason"
+			},
+			"reference" :  {
+				"field_name:" : "reference",
+				"field_type" : "string",
+				"label":"Reference"
+			},
+			"posted_by" :  {
+				"field_name:" : "posted_by",
+				"field_type" : "string",
+				"label":"Posted By"
+			}
+	},
+	"field_order" : ["user_name", "amount", "balance_after", "reason", "reference", "posted_by"],
+	"indexes" : {
+        "sys_zenny_transaction_user": {
+          "index_keys": [ "user_name" ]
+        }
+	}
+}
+)");
+
+			if (response[success_field].as_bool() == false) {
+				system_monitoring_interface::active_mon->log_warning("create_class sys_zenny_transaction put failed", __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_json<json>(response);
+				std::cout << response.to_json() << std::endl;
+				system_monitoring_interface::active_mon->log_job_stop("create_database", "failed", tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
+				return result;
+			}
+
+			test = classes->get(R"({"class_name":"sys_zenny_transaction"})"_jobject);
+			if (test.empty() or test.error()) {
+				system_monitoring_interface::active_mon->log_warning("could not find class sys_zenny_transaction after creation.", __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_job_stop("create_database", "failed", tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
+				return result;
+			}
+
+			created_classes.put_member("sys_zenny_transaction", true);
+
 
 			response = create_class(R"(
 {
@@ -1896,6 +1959,12 @@ namespace corona
 			"picture" :{ 
 				"field_type":"string",
 				"field_name":"picture"
+			},
+			"zenny_balance" :{ 
+				"field_type":"int64",
+				"field_name":"zenny_balance",
+				"label": "Zennies",
+				"read_only" : true
 			}
         }
 	}
@@ -2550,9 +2619,14 @@ private:
 
 		thread_safe_map<std::string, json> user_cache;
 
-		void put_user(json _user)
+		// _include_zennies: only zenny_adjust and the first-login welcome grant write the balance.
+		// Everyone else saves the user without it, so a stale copy can't overwrite a spend.
+		void put_user(json _user, bool _include_zennies = false)
 		{
 			json_parser jp;
+
+			if (not _include_zennies)
+				_user.erase_member("zenny_balance");
 
 			_user.erase_member("current_team");
 			_user.erase_member("home_team");
@@ -2771,9 +2845,11 @@ private:
 		/// with themselves as the only member.  Its grants are copied from the
 		/// new_user_default_team in the server config, if that team exists.
 		/// </summary>
-		bool ensure_personal_team(const std::string& _user_name)
+		bool ensure_personal_team(const std::string& _user_name, bool* _created = nullptr)
 		{
 			json_parser jp;
+			if (_created)
+				*_created = false;
 			std::string personal_team = get_personal_team_name(_user_name);
 			auto sys_perm = get_system_permission();
 
@@ -2817,6 +2893,8 @@ private:
 				system_monitoring_interface::active_mon->log_json(result);
 				return false;
 			}
+			if (_created)
+				*_created = true;
 			return true;
 		}
 
@@ -2826,14 +2904,24 @@ private:
 		/// otherwise the personal team.  The current team is kept if it is still one the user may select,
 		/// unless _reset_current is true.
 		/// </summary>
-		void assign_user_teams(json& _user, bool _reset_current)
+		// returns true if it changed zenny_balance (the first-login welcome grant)
+		bool assign_user_teams(json& _user, bool _reset_current)
 		{
 			std::string user_name = _user[user_name_field].as_string();
 			std::string email = _user[user_email_field].as_string();
 			auto sys_perm = get_system_permission();
 
-			ensure_personal_team(user_name);
+			bool zennies_changed = false;
+			bool personal_created = false;
+			ensure_personal_team(user_name, &personal_created);
 			std::string personal_team = get_personal_team_name(user_name);
+
+			if (personal_created and new_user_zennies > 0) {
+				int64_t balance = _user["zenny_balance"].as_int64_t() + new_user_zennies;
+				_user.put_member_i64("zenny_balance", balance);
+				write_zenny_ledger(user_name, new_user_zennies, "welcome", personal_team, default_user, balance);
+				zennies_changed = true;
+			}
 
 			std::string home_team = personal_team;
 			json teams = get_team_by_email(email, sys_perm);
@@ -2864,6 +2952,7 @@ private:
 			if (not keep_current) {
 				_user.put_member("team_name", home_team);
 			}
+			return zennies_changed;
 		}
 
 		/// <summary>
@@ -2873,7 +2962,8 @@ private:
 		bool is_system_write_only_class(const std::string& _class_name)
 		{
 			static const std::set<std::string> protected_classes = {
-				"sys_team", "sys_team_invite", "sys_grant", "sys_server", "sys_schema", "sys_dataset", "sys_model_run"
+				"sys_team", "sys_team_invite", "sys_grant", "sys_server", "sys_schema", "sys_dataset", "sys_model_run",
+				"sys_zenny_transaction"
 			};
 			if (protected_classes.contains(_class_name))
 				return true;
@@ -3253,6 +3343,7 @@ private:
 		std::string default_password;
 		std::string default_email_address;
 		std::string default_guest_team;
+		int64_t new_user_zennies = 0;
 		std::string default_onboard_email_filename;
 		std::string default_recovery_email_filename;
 		std::string default_onboard_email;
@@ -3398,6 +3489,9 @@ private:
 			}
 
 			default_guest_team = server[sys_default_team_field].as_string();
+			new_user_zennies = server["new_user_zennies"].as_int64_t();
+			if (new_user_zennies < 0)
+				new_user_zennies = 0;
 			default_api_title = server[sys_default_api_title_field].as_string();
 			default_api_description = server[sys_default_api_description_field].as_string();
 			default_api_version = server[sys_default_api_version_field].as_string();
@@ -6082,9 +6176,9 @@ private:
 				}
 			}
 			else if (!existing_user.has_member("team_name") || !existing_user.has_member("home_team_name")) {
-				assign_user_teams(existing_user, true);
+				bool zennies_changed = assign_user_teams(existing_user, true);
 				apply_user_team(existing_user);
-				put_user(existing_user);
+				put_user(existing_user, zennies_changed);
 				existing_user = get_user(user_name);
 			}
 
@@ -6242,9 +6336,9 @@ grant_type=authorization_code
 				}
 			}
 			else {
-				assign_user_teams(existing_user, false);
+				bool zennies_changed = assign_user_teams(existing_user, false);
 				apply_user_team(existing_user);
-				put_user(existing_user);
+				put_user(existing_user, zennies_changed);
 				existing_user = get_user(user_name);
 			}
 
@@ -6555,9 +6649,9 @@ grant_type=authorization_code
 			{
 				user.put_member("confirmed_code", 1);
 				std::string email = user[user_email_field].as_string();
-				assign_user_teams(user, true);
+				bool zennies_changed = assign_user_teams(user, true);
 				apply_user_team(user);
-				put_user(user);
+				put_user(user, zennies_changed);
 				user = get_user(user_name);
 
 				response = create_response(user_name, auth_general, true, "Ok", user, errors, method_timer.get_elapsed_seconds());
@@ -7168,6 +7262,194 @@ grant_type=authorization_code
 				data.put_member("pending_invitations", pending);
 			}
 			return team_call_response(_request, true, "Ok", data, method_timer);
+		}
+
+		// ------------------------------------------------------------------
+		// Zennies
+		//
+		// The balance is sys_user.zenny_balance (read only to clients).
+		// Every change goes through zenny_adjust, which serializes on zenny_section,
+		// refuses to go below zero, and writes a sys_zenny_transaction ledger row.
+		// ------------------------------------------------------------------
+
+		lockable zenny_section;
+
+		bool write_zenny_ledger(const std::string& _user_name, int64_t _amount, const std::string& _reason,
+			const std::string& _reference, const std::string& _posted_by, int64_t _balance_after)
+		{
+			json_parser jp;
+			json entry = jp.create_object();
+			entry.put_member(class_name_field, std::string("sys_zenny_transaction"));
+			entry.put_member(user_name_field, _user_name);
+			entry.put_member_i64("amount", _amount);
+			entry.put_member_i64("balance_after", _balance_after);
+			entry.put_member("reason", _reason);
+			entry.put_member("reference", _reference);
+			entry.put_member("posted_by", _posted_by);
+			json r = put_object(create_system_request(entry, default_user));
+			if (not r[success_field].as_bool()) {
+				system_monitoring_interface::active_mon->log_warning(std::format("Could not write zenny ledger for '{}'", _user_name), __FILE__, __LINE__);
+				system_monitoring_interface::active_mon->log_json(r);
+				return false;
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// Adds _amount (negative to spend) to a saved user's balance and records it.
+		/// Fails without changing anything if the balance would go below zero.
+		/// </summary>
+		bool zenny_adjust(const std::string& _user_name, int64_t _amount, const std::string& _reason,
+			const std::string& _reference, const std::string& _posted_by, int64_t& _balance_after, std::string& _error)
+		{
+			scope_lock zl(zenny_section);
+
+			json cached = get_user(_user_name, false);
+			if (not cached.object()) {
+				_error = "User not found";
+				return false;
+			}
+			json user = cached.clone();
+			int64_t balance = user["zenny_balance"].as_int64_t();
+			int64_t new_balance = balance + _amount;
+			if (new_balance < 0) {
+				_error = std::format("Not enough zennies: balance {0}, needs {1}", balance, -_amount);
+				_balance_after = balance;
+				return false;
+			}
+
+			user.put_member_i64("zenny_balance", new_balance);
+			put_user(user.clone(), true);
+
+			json check = get_user(_user_name, false);
+			if (check["zenny_balance"].as_int64_t() != new_balance) {
+				_error = "Could not update balance";
+				_balance_after = balance;
+				return false;
+			}
+
+			if (not write_zenny_ledger(_user_name, _amount, _reason, _reference, _posted_by, new_balance)) {
+				// put the balance back so the ledger and the balance agree
+				user.put_member_i64("zenny_balance", balance);
+				put_user(user.clone(), true);
+				_error = "Could not record transaction";
+				_balance_after = balance;
+				return false;
+			}
+
+			_balance_after = new_balance;
+			return true;
+		}
+
+		/// <summary>
+		/// Spends _cost zennies.  Used by start_model.
+		/// </summary>
+		bool zenny_spend(const std::string& _user_name, int64_t _cost, const std::string& _reason,
+			const std::string& _reference, int64_t& _balance_after, std::string& _error)
+		{
+			if (_cost < 0) {
+				_error = "Cost cannot be negative";
+				return false;
+			}
+			return zenny_adjust(_user_name, -_cost, _reason, _reference, _user_name, _balance_after, _error);
+		}
+
+		json get_zenny_transactions(const std::string& _user_name, int _limit)
+		{
+			json_parser jp;
+			json key = jp.create_object();
+			key.put_member(user_name_field, _user_name);
+			json query_details = jp.create_object();
+			query_details.put_member("class_name", std::string("sys_zenny_transaction"));
+			query_details.put_member("filter", key);
+			json all = query_class(default_user, query_details);
+
+			std::vector<json> rows;
+			if (all[success_field].as_bool()) {
+				json list = all[data_field];
+				if (list.array()) {
+					for (int i = 0; i < list.size(); i++) {
+						json t = list.get_element(i);
+						if (t[user_name_field].as_string() == _user_name)
+							rows.push_back(t);
+					}
+				}
+			}
+			// newest first; object ids are assigned in order
+			std::sort(rows.begin(), rows.end(), [](json& a, json& b) {
+				return a[object_id_field].as_int64_t() > b[object_id_field].as_int64_t();
+				});
+
+			json result = jp.create_array();
+			for (int i = 0; i < (int)rows.size() and i < _limit; i++) {
+				json t = rows[i];
+				json r = jp.create_object();
+				r.put_member_i64("amount", t["amount"].as_int64_t());
+				r.put_member_i64("balance_after", t["balance_after"].as_int64_t());
+				r.put_member("reason", t["reason"].as_string());
+				r.put_member("reference", t["reference"].as_string());
+				r.put_member("posted_by", t["posted_by"].as_string());
+				r.put_member("created", t["created"].as_date_time());
+				result.push_back(r);
+			}
+			return result;
+		}
+
+		// user/zennies/ : the caller's balance and recent transactions
+		virtual json user_zennies(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Denied", jp.create_object(), method_timer);
+
+			int limit = 50;
+			if (_request.has_member("limit")) {
+				limit = (int)_request["limit"].as_int64_t();
+				if (limit < 1) limit = 1;
+				if (limit > 500) limit = 500;
+			}
+
+			json user = get_user(user_name, false);
+			if (not user.object())
+				return team_call_response(_request, false, "User not found", jp.create_object(), method_timer);
+
+			json data = jp.create_object();
+			data.put_member_i64("zenny_balance", user["zenny_balance"].as_int64_t());
+			data.put_member("transactions", get_zenny_transactions(user_name, limit));
+			return team_call_response(_request, true, "Ok", data, method_timer);
+		}
+
+		// zenny/grant/ : system user only.  Adds (or with a negative amount, removes) zennies.
+		virtual json zenny_grant(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth) or user_auth != auth_system)
+				return team_call_response(_request, false, "Only the system user can grant zennies", jp.create_object(), method_timer);
+
+			std::string target = _request["target_user_name"].as_string();
+			int64_t amount = _request["amount"].as_int64_t();
+			std::string reason = _request["reason"].as_string();
+			if (reason.empty())
+				reason = "grant";
+			if (target.empty() or amount == 0)
+				return team_call_response(_request, false, "target_user_name and a non-zero amount are required", jp.create_object(), method_timer);
+
+			int64_t balance_after = 0;
+			std::string error;
+			bool ok = zenny_adjust(target, amount, reason, "", user_name, balance_after, error);
+
+			json data = jp.create_object();
+			data.put_member(user_name_field, target);
+			data.put_member_i64("zenny_balance", balance_after);
+			return team_call_response(_request, ok, ok ? "Ok" : error, data, method_timer);
 		}
 
 		// this starts a login attempt
