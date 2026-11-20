@@ -2204,7 +2204,7 @@ namespace corona
 				}
 			}
 
-			virtual void construct(adventure_interface& _gbus)
+			virtual void construct()
 			{
                 current->pieces.clear();
 
@@ -2222,7 +2222,6 @@ namespace corona
 							if (tile_codes.find(pa) != tile_codes.end()) {
 								auto& pc = tile_codes[pa];
 
-								json request = 
 								json result  = db->create_object();
 								
 								auto p = _gbus.create_piece_of_type(pc.piece_type);
@@ -2307,47 +2306,12 @@ namespace corona
 			}
 		};
 
-		class game : public corona_object
-		{
-		public:
-			std::string name;
-			std::string description;
-			std::shared_ptr<set> stage;
-			std::vector<std::shared_ptr<adventure_app_interface>> games;
-
-			game() {
-				class_name = "game";
-			}
-			game(const game& _src) = default;
-			game(game&& _src) = default;
-			game& operator =(const game& _src) = default;
-			game& operator =(game&& _src) = default;
-
-			virtual void get_json(json& _dest)
-			{
-				_dest.put_member("name", name);
-				_dest.put_member("description", description);
-				json_parser jp;
-				json jmap = jp.create_object();
-				stage->get_json(jmap);
-				_dest.put_member("stage", jmap);
-			}
-
-			virtual void put_json(game_factory& _factory, json& _src)
-			{
-				name = _src["name"].as_string();
-				description = _src["description"].as_string();
-				json jmap = _src["stage"];
-				stage->put_json(_factory, jmap);
-			}
-		};
-
 		class adventure_base : public job, public corona_object
 		{
 
 		public:
 
-			adventure_base(comm_desktop_bus_interface* _bus, json& _src) 
+			adventure_base(json& _src) 
 			{
 				class_name = "adventure";
 			}
@@ -2405,7 +2369,7 @@ namespace corona
 
 		public:
 
-			top_down_adventure(comm_desktop_bus_interface* _bus, json& _src) : adventure_base(_bus, _src)
+			top_down_adventure(json& _src) : adventure_base(_bus, _src)
 			{
 				class_name = "top_down_adventure";
 				instance = corona_instance::local;
