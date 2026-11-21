@@ -8286,6 +8286,32 @@ grant_type=authorization_code
 			});
 		}
 
+		/// <summary>
+		/// Gives the run _candidate_token if it is a valid token for the run's renting user and it
+		/// expires later than the token the run has (or the run's token has already expired).
+		/// </summary>
+		void refresh_run_token(std::shared_ptr<model_run>& _run, const std::string& _candidate_token)
+		{
+			if (_candidate_token.empty())
+				return;
+			json candidate = check_token(_candidate_token, { auth_general });
+			if (not candidate.object() or candidate[user_name_field].as_string() != _run->started_by)
+				return;
+
+			std::string current_token = _run->get_token();
+			if (current_token == _candidate_token)
+				return;
+
+			json current = current_token.empty() ? json() : check_token(current_token, { auth_general });
+			if (current.object()) {
+				date_time current_expires = current[token_expires_field].as_date_time();
+				date_time candidate_expires = candidate[token_expires_field].as_date_time();
+				if (not (current_expires < candidate_expires))
+					return;
+			}
+			_run->set_token(_candidate_token);
+		}
+
 		// may this user act in this team?  current team, home team, or any team in allowed_teams
 		bool user_in_team(const std::string& _user_name, const std::string& _team_name)
 		{
@@ -8470,6 +8496,12 @@ grant_type=authorization_code
 
 			if (not user_in_team(user_name, run->team_name))
 				return team_call_response(_request, false, "You are not on this run's team", jp.create_object(), method_timer);
+
+			// the run acts with the renting user's token, which expires (token_life).  When the renting
+			// user sends input, swap in their token if it expires later, so a long rental keeps working.
+			if (user_name == run->started_by) {
+				refresh_run_token(run, _request[token_field].as_string());
+			}
 
 			// collect messages: "message" (one) or "messages" (a batch, e.g. one input frame)
 			std::vector<json> incoming;

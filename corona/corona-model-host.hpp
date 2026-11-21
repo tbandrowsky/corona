@@ -57,8 +57,9 @@ namespace corona
 	/// <summary>
 	/// What a model instance works with.  Filled in by the host before start().
 	/// token is the renting user's own token, taken from their model/start request, so the
-	/// instance acts in the database with exactly that user's authority (and expiry).
-	/// It is kept in memory only, never saved.
+	/// instance acts in the database with exactly that user's authority.  Tokens expire, so
+	/// whenever the renting user sends input with a token that expires later, the run swaps
+	/// it in.  It is kept in memory only, never saved.
 	/// </summary>
 	class model_context
 	{
@@ -246,6 +247,21 @@ namespace corona
 		bool due_for_tick()
 		{
 			return clock.get_elapsed_seconds_total() - last_tick_elapsed.load() >= tick_seconds;
+		}
+
+		// the renting user's token the instance acts with
+		std::string get_token()
+		{
+			scope_lock lock(run_lock);
+			return instance ? instance->context.token : std::string();
+		}
+
+		// swaps in a newer token for the renting user (see send_message); waits for any tick in progress
+		void set_token(const std::string& _token)
+		{
+			scope_lock lock(run_lock);
+			if (instance)
+				instance->context.token = _token;
 		}
 
 		json get_state()
