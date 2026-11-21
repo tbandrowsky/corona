@@ -562,6 +562,21 @@ namespace corona
 			return result;
 		}
 
+		// after logging in again: reopen a rental by run_key (free; refreshes the run's token)
+		virtual corona_client_response resume_model(std::string _run_key)
+		{
+			corona_client_response result;
+			json_parser jp;
+			http_client cc;
+			std::string header = "Content-Type: application/json\r\n" + authorization_header;
+			json payload = jp.create_object();
+			payload.put_member("run_key", _run_key);
+			std::string path = base_path + "/corona/model/resume/";
+			http_params params = cc.post(host.c_str(), port, path.c_str(), payload, header.c_str());
+			result = params;
+			return result;
+		}
+
 		// _input_device: "keyboard" or "gamepad0".."gamepad3".  _messages: a json array (one input frame),
 		// or an empty array to just fetch the state.
 		virtual corona_client_response send_message(std::string _run_key, std::string _input_device, json _messages)

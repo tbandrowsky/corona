@@ -3300,6 +3300,15 @@ namespace corona
 				adventure->set_lobby();
 			}
 
+			// reopening a rental: the instance is the game as last saved, stage and players included,
+			// so load it and keep going rather than constructing the stage again
+			virtual void resume(json _model, json _run, json _instance) override
+			{
+				adventure = std::make_shared<top_down_adventure>(_instance, context.db);
+				adventure->context = context;
+				adventure->set_paused();
+			}
+
 			virtual void on_message(const player_key& _player, json _message) override
 			{
 				if (not adventure)

@@ -202,6 +202,7 @@ namespace corona {
 		virtual json start_model(json _start_model_request) = 0;
 		virtual json stop_model(json _stop_model_request) = 0;
 		virtual json send_message(json _send_message_request) = 0;
+		virtual json resume_model(json _resume_model_request) = 0;
 
 		virtual json edit_object(json _edit_object_request) = 0;
 		virtual json run_object(json _edit_object_request) = 0;

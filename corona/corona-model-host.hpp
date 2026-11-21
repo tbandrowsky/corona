@@ -101,6 +101,11 @@ namespace corona
 		// _instance the rented copy of the game definition (empty if the model has none).
 		virtual void start(json _model, json _run, json _instance) { }
 
+		// instead of start() when a rental is reopened (model/resume/): _instance is the copy as
+		// last saved by save(), so load it rather than building the game again.
+		// The default just calls start().
+		virtual void resume(json _model, json _run, json _instance) { start(_model, _run, _instance); }
+
 		// one input event from one player
 		virtual void on_message(const player_key& _player, json _message) = 0;
 
@@ -370,10 +375,13 @@ namespace corona
 	public:
 
 		// called once, on the caller's thread, before the run is registered
-		void begin(json _model, json _run, json _instance)
+		void begin(json _model, json _run, json _instance, bool _resume)
 		{
 			scope_lock lock(run_lock);
-			instance->start(_model, _run, _instance);
+			if (_resume)
+				instance->resume(_model, _run, _instance);
+			else
+				instance->start(_model, _run, _instance);
 			started = true;
 			last_tick_elapsed = clock.get_elapsed_seconds_total();
 			last_save_elapsed = last_tick_elapsed.load();
@@ -463,7 +471,8 @@ namespace corona
 		// creates, starts and registers a run.  Returns nullptr and sets _error on failure.
 		std::shared_ptr<model_run> start_run(const std::string& _model_type, json _model, json _run, json _instance,
 			const std::string& _run_key, const std::string& _team_name, const std::string& _started_by,
-			double _tick_seconds, corona_database* _db, const std::string& _token, std::string& _error)
+			double _tick_seconds, corona_database* _db, const std::string& _token, std::string& _error,
+			bool _resume = false)
 		{
 			if (shutting_down.load()) {
 				_error = "Server is shutting down";
@@ -506,7 +515,7 @@ namespace corona
 				run->instance->context.run_key = _run_key;
 				run->instance->context.instance_class_name = run->instance_class_name;
 				run->instance->context.instance_object_id = run->instance_object_id;
-				run->begin(_model, _run, _instance);
+				run->begin(_model, _run, _instance, _resume);
 			}
 			catch (std::exception& exc) {
 				_error = std::format("Model failed to start: {0}", exc.what());

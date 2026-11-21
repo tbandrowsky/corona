@@ -8474,6 +8474,100 @@ grant_type=authorization_code
 			return team_call_response(_request, true, "Stopped", data, method_timer);
 		}
 
+		/// <summary>
+		/// model/resume/ {run_key}: reopens a rental the server cut off (restart, or still marked running
+		/// with nothing in memory), for the renting user, at no charge, from the instance as last saved.
+		/// The run then acts with the token on this request.  If the run is still in memory, this just
+		/// refreshes its token and returns the state.  Runs stopped on purpose can't be resumed.
+		/// </summary>
+		virtual json resume_model(json _request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			read_scope_lock my_lock(database_lock);
+
+			std::string user_name, user_auth;
+			if (not check_message(_request, { auth_general }, user_name, user_auth))
+				return team_call_response(_request, false, "Denied", jp.create_object(), method_timer);
+
+			std::string run_key = _request["run_key"].as_string();
+			json run_record = run_key.empty() ? jp.create_object() : find_model_run(run_key);
+			if (not run_record.object())
+				return team_call_response(_request, false, "Run not found", jp.create_object(), method_timer);
+
+			std::string started_by = run_record["started_by"].as_string();
+			std::string team_name = run_record["team_name"].as_string();
+			if (started_by != user_name)
+				return team_call_response(_request, false, "Only the player who rented this run can resume it", jp.create_object(), method_timer);
+			if (not user_in_team(user_name, team_name))
+				return team_call_response(_request, false, "You are no longer on this run's team", jp.create_object(), method_timer);
+
+			std::string renter_token = _request[token_field].as_string();
+
+			// still running here: just take the newer token
+			auto existing = models.find_run(run_key);
+			if (existing) {
+				refresh_run_token(existing, renter_token);
+				json data = jp.create_object();
+				data.put_member("run_key", run_key);
+				data.put_member("status", std::string("running"));
+				data.put_member("state", existing->get_state());
+				return team_call_response(_request, true, "Already running", data, method_timer);
+			}
+
+			std::string status = run_record["status"].as_string();
+			std::string stop_reason = run_record["stop_reason"].as_string();
+			bool cut_off = status == "running" or (status == "stopped" and stop_reason == "not running on this server");
+			if (not cut_off)
+				return team_call_response(_request, false, "This run was " + status + " and can't be resumed; start a new one", jp.create_object(), method_timer);
+
+			std::string model_name = run_record["model_name"].as_string();
+			json model = find_model(model_name);
+			if (not model.object())
+				return team_call_response(_request, false, "Model no longer exists", jp.create_object(), method_timer);
+			std::string model_type = model["model_type"].as_string();
+			if (model_type.empty() or not models.has_model_type(model_type))
+				return team_call_response(_request, false, "Model '" + model_name + "' has no runnable model_type", jp.create_object(), method_timer);
+			int64_t tick_ms = model["tick_ms"].as_int64_t();
+			if (tick_ms <= 0)
+				tick_ms = 50;
+
+			// the rental's copy, as last saved
+			json instance = jp.create_object();
+			std::string instance_class_name = run_record["instance_class_name"].as_string();
+			int64_t instance_object_id = run_record["instance_object_id"].as_int64_t();
+			if (not instance_class_name.empty() and instance_object_id > 0) {
+				json key = jp.create_object();
+				key.put_member(class_name_field, instance_class_name);
+				key.put_member_i64(object_id_field, instance_object_id);
+				instance = select_object(key, true, get_system_permission()).get_first_element();
+				if (not instance.object())
+					return team_call_response(_request, false, "The rental's saved game is missing", jp.create_object(), method_timer);
+			}
+
+			install_model_saver();
+			std::string start_error;
+			auto run = models.start_run(model_type, model, run_record, instance, run_key, team_name, user_name,
+				(double)tick_ms / 1000.0, this, renter_token, start_error, true);
+			if (not run)
+				return team_call_response(_request, false, start_error, jp.create_object(), method_timer);
+
+			json changes = jp.create_object();
+			changes.put_member("status", std::string("running"));
+			changes.put_member("stop_reason", std::string(""));
+			changes.put_member("stopped_by", std::string(""));
+			update_model_run(run_record, changes);
+
+			json data = jp.create_object();
+			data.put_member("run_key", run_key);
+			data.put_member("run_name", run_record["run_name"].as_string());
+			data.put_member("model_name", model_name);
+			data.put_member("team_name", team_name);
+			data.put_member("status", std::string("running"));
+			data.put_member("state", run->get_state());
+			return team_call_response(_request, true, "Resumed " + run_record["run_name"].as_string(), data, method_timer);
+		}
+
 		virtual json send_message(json _request) override
 		{
 			timer method_timer;
