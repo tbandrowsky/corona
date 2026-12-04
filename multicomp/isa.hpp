@@ -3,6 +3,7 @@
 #include <vector>
 #include <algorithm>
 #include <format>
+#include <iomanip>
 
 namespace isa
 {
@@ -30,6 +31,27 @@ namespace isa
         inline symbol get(table_lookup tl)
         {
             return values[tl.x][tl.y];
+        }
+
+        void print()
+        {
+            std::cout << std::setw(5) << " ";
+            for (int i = 0; i < symbol_size; i++)
+            {
+                std::cout << std::setw(5) << i;
+            }
+            std::cout << std::endl;
+            for (int i = 0; i < symbol_size; i++)
+            {
+                std::cout << std::setw(5) << i;
+                for (int j = 0; j < symbol_size; j++)
+                {
+                    std::string text = std::format("{}#{}", values[i][j].value, values[i][j].version);
+
+                    std::cout << std::setw(5) << text;
+                }
+                std::cout << std::endl;
+            }
         }
     };
 
@@ -164,42 +186,18 @@ namespace isa
 
     public:
 
-        addition_calculator(std::string _top, std::string _bottom)
+        addition_calculator(int _column_count)
         {
-            int lt = _top.length();
-            int lb = _bottom.length();
+            column_count = _column_count;
 
-            int column_count = std::max(lt, lb);
+            T.resize(column_count+1);
+            B.resize(column_count+1);
+            R.resize(column_count+1);
 
-            T.resize(column_count);
-            B.resize(column_count);
-            R.resize(column_count);
+            int carry_size = column_count * (column_count + 1);
+            C.resize(carry_size);
 
-            for (int k = 0, i = lt - 1; i >= 0; i--, k++)
-            {
-                T[k] = { _top[i], 0 };
-            }
-
-            for (int k = 0, i = lb - 1; i >= 0; i--, k++)
-            {
-                B[k] = { _bottom[i], 0 };
-            }
-
-            for (int k = 0; k < column_count; k++)
-            {
-                if (k >= T.size())
-                {
-                    T[k] = { 0, 0 };
-                }
-                if (k >= B.size())
-                {
-                    B[k] = { 0, 0 };
-                }
-                R[k] = { 0, 0 };
-            }
-
-            // generate the adder
-
+            // initialize the add table and carry table
             int carry_start = 0;
             int carry_needed = 0;
 
@@ -249,6 +247,9 @@ namespace isa
             }
         }
 
+        std::string top, bottom;
+        int column_count;
+
         std::vector<symbol> T;
         std::vector<symbol> B;
 
@@ -263,8 +264,53 @@ namespace isa
 
         bool trace = true;
 
-        void run()
+        void run(std::string _top, std::string _bottom)
         {
+            top = _top;
+            bottom = _bottom;
+
+            int lt = top.length();
+            int lb = bottom.length();
+
+            if (trace) 
+            {
+                std::cout << "add: " << std::endl;
+                add.print();
+                std::cout << "carry: " << std::endl;
+                carry.print();
+            }
+
+            if (std::max(lb, lt) >= column_count) {
+                std::cout << "Error: input too long" << std::endl;
+                return;
+            }
+
+            for (int k = 0, i = lt - 1; i >= 0; i--, k++)
+            {
+                T[k] = { top[i] - '0' , 0 };
+            }
+
+            for (int k = 0, i = lb - 1; i >= 0; i--, k++)
+            {
+                B[k] = { bottom[i] - '0', 0 };
+            }
+
+            for (int k = 0; k < column_count; k++)
+            {
+                if (k >= T.size())
+                {
+                    T[k] = { 0, 0 };
+                }
+                if (k >= B.size())
+                {
+                    B[k] = { 0, 0 };
+                }
+                R[k] = { 0, 0 };
+            }
+
+            if (trace) {
+                std::cout << top << "+" << bottom << std::endl;
+            }
             for (auto &instr : instructions)
             {
                 switch (instr.type) {
@@ -313,19 +359,15 @@ namespace isa
                 _src.data = &Y;
                 break;
             case register_name::R:
-                R.resize(_src.name.index + 1);
                 _src.data = &R[_src.name.index];
                 break;
             case register_name::C:
-                C.resize(_src.name.index + 1);
                 _src.data = &C[_src.name.index];
                 break;
             case register_name::T:
-                T.resize(_src.name.index + 1);
                 _src.data = &T[_src.name.index];
                 break;
             case register_name::B:
-                B.resize(_src.name.index + 1);
                 _src.data = &B[_src.name.index];
                 break;
             default:
@@ -358,7 +400,7 @@ namespace isa
 
         std::string get_name(symbol s)
         {
-            return std::format("({},{})", s.value, s.version);
+            return std::format("{}#{}", s.value, s.version);
         }
 
         void load_immediate(register_name _dest_register_name, int _dest_index, symbol value)
@@ -417,7 +459,7 @@ namespace isa
             instruction ldcarry;
             ldcarry.destination = register_id(_dest_register_name, _dest_index);
             load_register_reference(ldcarry.destination);
-            ldcarry.source.lookup_table = &add;
+            ldcarry.source.lookup_table = &carry;
             ldcarry.source.lookup_row = register_id(_src_register_row, 0);
             load_register_reference(ldcarry.source.lookup_row);
             ldcarry.source.lookup_column = register_id(_src_register_column, 0);
