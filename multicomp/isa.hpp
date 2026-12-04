@@ -1,0 +1,453 @@
+
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <format>
+
+namespace isa
+{
+
+    const int symbol_size = 10;
+
+    struct symbol
+    {
+        int value;
+        int version;
+    };
+
+    class table_lookup
+    {
+    public:
+        int x; 
+        int y;
+    };
+
+    class table
+    {
+    public:
+        symbol values[symbol_size][symbol_size];
+
+        inline symbol get(table_lookup tl)
+        {
+            return values[tl.x][tl.y];
+        }
+    };
+
+    class add_table : public table
+    {
+    public:
+        add_table() 
+        {
+            int versions[symbol_size] = { 0 };
+
+            for (int i = 0; i < symbol_size; i++)
+            {
+                for (int j = 0; j < symbol_size; j++)
+                {
+                    int c = (i + j) % symbol_size;
+                    int v = versions[c];
+                    symbol x;
+                    x.value = c;
+                    x.version = v;
+                    versions[c]++;
+                    this->values[i][j] = x;
+                }
+            }
+        }
+    };
+
+    class carry_table : public table
+    {
+    public:
+        carry_table()
+        {
+            int versions[symbol_size] = { 0 };
+
+            for (int i = 0; i < symbol_size; i++)
+            {
+                for (int j = 0; j < symbol_size; j++)
+                {
+                    int c = (i + j) / symbol_size;
+                    int v = versions[c];
+                    symbol x;
+                    x.value = c;
+                    x.version = v;
+                    versions[c]++;
+                    values[i][j] = x;
+                }
+            }
+        }
+    };
+
+    enum register_name
+    {
+        A = 'A',
+        X = 'X',
+        Y = 'Y',
+        C = 'C',
+        R = 'R',
+        T = 'T',
+        B = 'B',
+        U = 'U'
+    };
+
+    class register_id
+    {
+    public:
+        register_name name;
+        int index;
+
+        register_id(register_name _name, int _index)
+        {
+            name = _name;
+            index = _index;
+        }
+
+        register_id(register_name _name)
+        {
+            name = _name;
+            index = 0;
+        }
+
+        register_id() : name(register_name::U), index(0)
+        {
+
+        }
+    };
+
+    enum op_code
+    {
+        load_register = 1,
+        load_immediate = 2,
+        load_add = 3,
+        load_carry = 4,
+        load_nop = 5
+    };
+
+    class register_reference
+    {
+    public: 
+        register_id name;
+        symbol*     data;
+
+        register_reference(register_id _name) : name(_name), data(nullptr)
+        {
+            ;
+        }
+        register_reference() : name(register_name::U), data(nullptr)
+        {
+            ;
+        }
+    };
+
+    class operand
+    {
+    public:
+        register_reference  register_source;
+        symbol              immediate_source;
+        register_reference  lookup_column;
+        register_reference  lookup_row;
+        table*              lookup_table;
+    };
+
+    class instruction
+    {
+    public:
+        op_code               type;
+        register_reference    destination;
+        operand               source;
+        symbol                value;
+    };
+
+    class addition_calculator {
+
+
+    public:
+
+        addition_calculator(std::string _top, std::string _bottom)
+        {
+            int lt = _top.length();
+            int lb = _bottom.length();
+
+            int column_count = std::max(lt, lb);
+
+            T.resize(column_count);
+            B.resize(column_count);
+            R.resize(column_count);
+
+            for (int k = 0, i = lt - 1; i >= 0; i--, k++)
+            {
+                T[k] = { _top[i], 0 };
+            }
+
+            for (int k = 0, i = lb - 1; i >= 0; i--, k++)
+            {
+                B[k] = { _bottom[i], 0 };
+            }
+
+            for (int k = 0; k < column_count; k++)
+            {
+                if (k >= T.size())
+                {
+                    T[k] = { 0, 0 };
+                }
+                if (k >= B.size())
+                {
+                    B[k] = { 0, 0 };
+                }
+                R[k] = { 0, 0 };
+            }
+
+            // generate the adder
+
+            int carry_start = 0;
+            int carry_needed = 0;
+
+            for (int column_idx = 0; column_idx < column_count; column_idx++)
+            {
+                int new_carry_needed = carry_needed;
+                if (carry_needed > carry_start) {
+                    load_register(register_name::A, 0, register_name::C, carry_start);
+                    carry_start++;
+                    while (carry_needed > carry_start) {
+                        load_register(register_name::X, 0, register_name::C, carry_start);
+                        load_carry(register_name::C, new_carry_needed, register_name::A, register_name::X );
+                        load_add(register_name::A, 0, register_name::A, register_name::X);
+                        carry_start++;
+                        new_carry_needed++;
+                    }
+                    load_register(register_name::X, 0, register_name::T, column_idx);
+                    load_carry(register_name::C, new_carry_needed, register_name::A, register_name::X);
+                    load_add(register_name::A, 0, register_name::A, register_name::X);
+                    new_carry_needed++;
+                    load_register(register_name::X, 0, register_name::B, column_idx);
+                    load_carry(register_name::C, new_carry_needed, register_name::A, register_name::X);
+                    load_add(register_name::A, 0, register_name::A, register_name::X);
+                    new_carry_needed++;
+                    load_register(register_name::R, column_idx, register_name::A, 0);
+                }
+                else {
+                    load_register(register_name::A, 0, register_name::T, column_idx);
+                    load_register(register_name::X, 0, register_name::B, column_idx);
+                    load_carry(register_name::C, new_carry_needed, register_name::A, register_name::X);
+                    load_add(register_name::A, 0, register_name::A, register_name::X);
+                    new_carry_needed++;
+                    load_register(register_name::R, column_idx, register_name::A, 0);
+                }
+                carry_needed = new_carry_needed;
+            }
+
+            if (carry_needed > carry_start) {
+                load_register(register_name::A, 0, register_name::C, carry_start);
+                carry_start++;
+                while (carry_needed > carry_start) {
+                    load_register(register_name::X, 0, register_name::C, carry_start);
+                    load_add(register_name::A, 0, register_name::A, register_name::X);
+                    carry_start++;
+                }
+                load_register(register_name::R, column_count, register_name::A, 0);
+            }
+        }
+
+        std::vector<symbol> T;
+        std::vector<symbol> B;
+
+        symbol A, X, Y;
+        std::vector<symbol> C;
+        std::vector<symbol> R;
+
+        add_table add;
+        carry_table carry;
+
+        std::vector<instruction> instructions;
+
+        bool trace = true;
+
+        void run()
+        {
+            for (auto &instr : instructions)
+            {
+                switch (instr.type) {
+                case op_code::load_register:
+                    run_load_register(instr);
+                    break;
+                case op_code::load_immediate:
+                    run_load_immediate(instr);
+                    break;
+                case op_code::load_add:
+                    run_load_add(instr);
+                    break;
+                case op_code::load_carry:
+                    run_load_carry(instr);
+                    break;
+                case op_code::load_nop:
+                    break;
+                }
+            }
+
+            std::string result;
+
+            for (auto f : R)
+            {
+                char s = (char)f.value + '0';
+                result += s;
+            }
+
+            result = std::string(result.rbegin(), result.rend());
+
+            std::cout << result << std::endl;
+        }
+
+    private:
+
+        void load_register_reference(register_reference &_src)
+        {
+            switch (_src.name.name) {
+            case register_name::A:
+                _src.data = &A;
+                break;
+            case register_name::X:
+                _src.data = &X;
+                break;
+            case register_name::Y:
+                _src.data = &Y;
+                break;
+            case register_name::R:
+                R.resize(_src.name.index + 1);
+                _src.data = &R[_src.name.index];
+                break;
+            case register_name::C:
+                C.resize(_src.name.index + 1);
+                _src.data = &C[_src.name.index];
+                break;
+            case register_name::T:
+                T.resize(_src.name.index + 1);
+                _src.data = &T[_src.name.index];
+                break;
+            case register_name::B:
+                B.resize(_src.name.index + 1);
+                _src.data = &B[_src.name.index];
+                break;
+            default:
+                _src.data = nullptr;
+                break;
+            }
+        }
+
+        std::string get_name(register_reference& _src)
+        {
+            switch (_src.name.name) {
+            case register_name::A:
+                return std::string( "A" );
+            case register_name::X:
+                return std::string( "X" );
+            case register_name::Y:
+                return std::string( "Y" );
+            case register_name::C:
+                return std::format("C{}", _src.name.index );
+            case register_name::R:
+                return std::format("R{}", _src.name.index );
+            case register_name::T:
+                return std::format("T{}", _src.name.index);
+            case register_name::B:
+                return std::format("B{}", _src.name.index);
+            default:
+                return std::string("Unknown");
+            }
+        }
+
+        std::string get_name(symbol s)
+        {
+            return std::format("({},{})", s.value, s.version);
+        }
+
+        void load_immediate(register_name _dest_register_name, int _dest_index, symbol value)
+        {
+            instruction mov;
+            mov.destination = register_id( _dest_register_name, _dest_index );
+            load_register_reference(mov.destination);
+            mov.source.immediate_source = value;
+            mov.type = op_code::load_immediate;
+            instructions.push_back(mov);
+        }
+
+        void run_load_immediate(instruction& mov)
+        {
+            *mov.destination.data = mov.source.immediate_source;
+            if (trace) {
+                std::cout << "load_immediate " << get_name(mov.destination) << " = " << get_name(mov.source.immediate_source) << std::endl;
+            }
+        }
+
+        void load_register(register_name _dest_register_name, int _dest_index, register_name _src_register_name, int _src_index)
+        {
+            instruction mov;
+            mov.destination = register_id( _dest_register_name, _dest_index );
+            load_register_reference(mov.destination);
+            mov.source.register_source = register_id( _src_register_name, _src_index );
+            load_register_reference(mov.source.register_source);
+            mov.type = op_code::load_register;
+            instructions.push_back(mov);
+        }
+
+        void run_load_register(instruction& mov)
+        {
+            *mov.destination.data = *mov.source.register_source.data;
+            if (trace) {
+                std::cout << "load_register " << get_name(mov.destination) << " = " << get_name(mov.source.register_source) << " " << get_name(*mov.source.register_source.data) << std::endl;
+            }
+        }
+
+        void load_add(register_name _dest_register_name, int _dest_index, register_name _src_register_row, register_name _src_register_column)
+        {
+            instruction ldadd;
+            ldadd.destination = register_id( _dest_register_name, _dest_index );
+            load_register_reference(ldadd.destination);
+            ldadd.source.lookup_table = &add;
+            ldadd.source.lookup_row = register_id( _src_register_row, 0 );
+            load_register_reference(ldadd.source.lookup_row);
+            ldadd.source.lookup_column = register_id( _src_register_column, 0 );
+            load_register_reference(ldadd.source.lookup_column);
+            ldadd.type = op_code::load_add;
+            instructions.push_back(ldadd);
+        }
+
+        void load_carry(register_name _dest_register_name, int _dest_index, register_name _src_register_row, register_name _src_register_column)
+        {
+            instruction ldcarry;
+            ldcarry.destination = register_id(_dest_register_name, _dest_index);
+            load_register_reference(ldcarry.destination);
+            ldcarry.source.lookup_table = &add;
+            ldcarry.source.lookup_row = register_id(_src_register_row, 0);
+            load_register_reference(ldcarry.source.lookup_row);
+            ldcarry.source.lookup_column = register_id(_src_register_column, 0);
+            load_register_reference(ldcarry.source.lookup_column);
+            ldcarry.type = op_code::load_carry;
+            instructions.push_back(ldcarry);
+        }
+       
+        void run_load_add(instruction& mov)
+        {
+            table_lookup tl;
+            tl.y = mov.source.lookup_row.data->value;
+            tl.x = mov.source.lookup_column.data->value;
+            *mov.destination.data = mov.source.lookup_table->get(tl);
+            if (trace) {
+                std::cout << "load_add " << get_name(mov.destination) << " = " << tl.x << "+" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << std::endl;
+            }
+        }
+
+        void run_load_carry(instruction& mov)
+        {
+            table_lookup tl;
+            tl.y = mov.source.lookup_row.data->value;
+            tl.x = mov.source.lookup_column.data->value;
+            *mov.destination.data = mov.source.lookup_table->get(tl);
+            if (trace) {
+                std::cout << "load_carry " << get_name(mov.destination) << " = " << tl.x << "c" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << std::endl;
+            }
+        }
+
+    };
+
+}
