@@ -264,6 +264,13 @@ namespace isa
 
         bool trace = true;
 
+        void run(int _top, int _bottom)
+        {
+            std::string top_str = std::to_string(_top);
+            std::string bottom_str = std::to_string(_bottom);
+            run(top_str, bottom_str);
+        }
+
         void run(std::string _top, std::string _bottom)
         {
             top = _top;
@@ -283,6 +290,26 @@ namespace isa
             if (std::max(lb, lt) >= column_count) {
                 std::cout << "Error: input too long" << std::endl;
                 return;
+            }
+
+            for (int c = 0; c < C.size(); c++)
+            {
+                C[c] = { 0, 0 };
+            }
+
+            for (int c = 0; c < T.size(); c++)
+            {
+                T[c] = { 0, 0 };
+            }
+
+            for (int c = 0; c < B.size(); c++)
+            {
+                B[c] = { 0, 0 };
+            }
+
+            for (int c = 0; c < R.size(); c++)
+            {
+                R[c] = { 0, 0 };
             }
 
             for (int k = 0, i = lt - 1; i >= 0; i--, k++)
@@ -332,17 +359,97 @@ namespace isa
             }
 
             std::string result;
+            std::string decorated_result;
 
-            for (auto f : R)
+            for (int i = R.size() - 1; i >= 0; i--)
             {
-                char s = (char)f.value + '0';
+                char s = (char)R[i].value + '0';
                 result += s;
+                decorated_result += std::format("{}#{}", R[i].value, R[i].version) + " ";
             }
 
-            result = std::string(result.rbegin(), result.rend());
-
-            std::cout << result << std::endl;
+            std::cout << result << " <= " << decorated_result << " = " << _top << " + " << _bottom << std::endl;
         }
+
+        void solve(std::string _result)
+        {
+            int rt = _result.length();
+
+            if (trace)
+            {
+                std::cout << "add: " << std::endl;
+                add.print();
+                std::cout << "carry: " << std::endl;
+                carry.print();
+            }
+
+            if (rt >= column_count) {
+                std::cout << "Error: input too long" << std::endl;
+                return;
+            }
+
+            for (int c = 0; c < C.size(); c++)
+            {
+                C[c] = { 0, 0 };
+            }
+
+            for (int c = 0; c < T.size(); c++)
+            {
+                T[c] = { 0, 0 };
+            }
+
+            for (int c = 0; c < B.size(); c++)
+            {
+                B[c] = { 0, 0 };
+            }
+
+            for (int c = 0; c < R.size(); c++)
+            {
+                R[c] = { 0, 0 };
+            }
+
+            for (int k = 0, i = rt - 1; i >= 0; i--, k++)
+            {
+                R[k] = { _result[i] - '0' , 0 };
+            }
+
+            if (trace) {
+                std::cout << _result << std::endl;
+            }
+
+            for (auto& instr : instructions)
+            {
+                switch (instr.type) {
+                case op_code::load_register:
+                    run_load_register(instr);
+                    break;
+                case op_code::load_immediate:
+                    run_load_immediate(instr);
+                    break;
+                case op_code::load_add:
+                    run_load_add(instr);
+                    break;
+                case op_code::load_carry:
+                    run_load_carry(instr);
+                    break;
+                case op_code::load_nop:
+                    break;
+                }
+            }
+
+            std::string result;
+            std::string decorated_result;
+
+            for (int i = R.size() - 1; i >= 0; i--)
+            {
+                char s = (char)R[i].value + '0';
+                result += s;
+                decorated_result += std::format("{}#{}", R[i].value, R[i].version) + " ";
+            }
+
+            std::cout << result << " <= " << decorated_result << " = " << _top << " + " << _bottom << std::endl;
+        }
+
 
     private:
 
@@ -475,7 +582,7 @@ namespace isa
             tl.x = mov.source.lookup_column.data->value;
             *mov.destination.data = mov.source.lookup_table->get(tl);
             if (trace) {
-                std::cout << "load_add " << get_name(mov.destination) << " = " << tl.x << "+" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << std::endl;
+                std::cout << "load_add " << get_name(mov.destination) << " = " << tl.x << "+" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << " " << get_name(*mov.destination.data) << std::endl;
             }
         }
 
@@ -486,7 +593,7 @@ namespace isa
             tl.x = mov.source.lookup_column.data->value;
             *mov.destination.data = mov.source.lookup_table->get(tl);
             if (trace) {
-                std::cout << "load_carry " << get_name(mov.destination) << " = " << tl.x << "c" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << std::endl;
+                std::cout << "load_carry " << get_name(mov.destination) << " = " << tl.x << "c" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << " " << get_name(*mov.destination.data) << std::endl;
             }
         }
 
