@@ -197,6 +197,11 @@ namespace isa
             int carry_size = column_count * (column_count + 1);
             C.resize(carry_size);
 
+            T_used.resize(column_count + 1);
+            B_used.resize(column_count + 1);
+            R_used.resize(column_count + 1);
+            C_used.resize(carry_size);
+
             // initialize the add table and carry table
             int carry_start = 0;
             int carry_needed = 0;
@@ -256,6 +261,13 @@ namespace isa
         symbol A, X, Y;
         std::vector<symbol> C;
         std::vector<symbol> R;
+
+        // for the solver
+        bool A_used, X_used, Y_used;
+        std::vector<char> T_used;
+        std::vector<char> B_used;
+        std::vector<char> C_used;
+        std::vector<char> R_used;
 
         add_table add;
         carry_table carry;
@@ -413,24 +425,32 @@ namespace isa
                 R[k] = { _result[i] - '0' , 0 };
             }
 
+            // for the solver
+            A_used, X_used, Y_used = false;
+            std::fill(T_used.begin(), T_used.end(), false);
+            std::fill(B_used.begin(), B_used.end(), false);
+            std::fill(R_used.begin(), R_used.end(), true);
+            std::fill(C_used.begin(), C_used.end(), false);
+
             if (trace) {
                 std::cout << _result << std::endl;
             }
 
-            for (auto& instr : instructions)
+            for (auto iinstr = instructions.rbegin(); iinstr != std::rend(instructions); iinstr++)
             {
+                auto& instr = *iinstr;
                 switch (instr.type) {
                 case op_code::load_register:
-                    run_load_register(instr);
+                    solve_load_register(instr);
                     break;
                 case op_code::load_immediate:
-                    run_load_immediate(instr);
+                    solve_load_immediate(instr);
                     break;
                 case op_code::load_add:
-                    run_load_add(instr);
+                    solve_load_add(instr);
                     break;
                 case op_code::load_carry:
-                    run_load_carry(instr);
+                    solve_load_carry(instr);
                     break;
                 case op_code::load_nop:
                     break;
@@ -509,6 +529,50 @@ namespace isa
         {
             return std::format("{}#{}", s.value, s.version);
         }
+       
+        bool mark_register(register_reference& _dest, symbol _src)
+        {
+            switch (_dest.name.name) {
+            case register_name::C:
+                if (C_used[_dest.name.index] && C[_dest.name.index].value != _src.value) {
+                    std::cout << "Conflict detected: " << get_name(_dest) << " != " << get_name(_src) << std::endl;
+                    return true;
+                }
+                else if (!C_used[_dest.name.index]) {
+                    C_used[_dest.name.index] = true;
+                }
+                return false;
+            case register_name::R:
+                if (R_used[_dest.name.index] && R[_dest.name.index].value != _src.value) {
+                    std::cout << "Conflict detected: " << get_name(_dest) << " != " << get_name(_src) << std::endl;
+                    return true;
+                }
+                else if (!R_used[_dest.name.index]) {
+                    R_used[_dest.name.index] = true;
+                }
+                return false;
+            case register_name::T:
+                if (T_used[_dest.name.index] && T[_dest.name.index].value != _src.value) {
+                    std::cout << "Conflict detected: " << get_name(_dest) << " != " << get_name(_src) << std::endl;
+                    return true;
+                }
+                else if (!T_used[_dest.name.index]) {
+                    T_used[_dest.name.index] = true;
+                }
+                return false;
+            case register_name::B:
+                if (B_used[_dest.name.index] && B[_dest.name.index].value != _src.value) {
+                    std::cout << "Conflict detected: " << get_name(_dest) << " != " << get_name(_src) << std::endl;
+                    return true;
+                }
+                else if (!B_used[_dest.name.index]) {
+                    B_used[_dest.name.index] = true;
+                }
+                return false;
+            default:
+                return false;
+            }
+        }
 
         void load_immediate(register_name _dest_register_name, int _dest_index, symbol value)
         {
@@ -528,6 +592,15 @@ namespace isa
             }
         }
 
+        bool solve_load_immediate(instruction& mov)
+        {
+            mov.source.immediate_source = *mov.destination.data;
+            if (trace) {
+                std::cout << "load_immediate " << get_name(mov.destination) << " = " << get_name(mov.source.immediate_source) << std::endl;
+            }
+            return false;
+        }
+
         void load_register(register_name _dest_register_name, int _dest_index, register_name _src_register_name, int _src_index)
         {
             instruction mov;
@@ -545,6 +618,18 @@ namespace isa
             if (trace) {
                 std::cout << "load_register " << get_name(mov.destination) << " = " << get_name(mov.source.register_source) << " " << get_name(*mov.source.register_source.data) << std::endl;
             }
+        }
+
+        bool solve_load_register(instruction& mov)
+        {
+            if (mark_register(mov.source.register_source, *mov.destination.data)) {
+                return true;
+            }
+            *mov.source.register_source.data = *mov.destination.data;
+            if (trace) {
+                std::cout << "load_register " << get_name(mov.destination) << " = " << get_name(mov.source.register_source) << " " << get_name(*mov.source.register_source.data) << std::endl;
+            }
+            return false;
         }
 
         void load_add(register_name _dest_register_name, int _dest_index, register_name _src_register_row, register_name _src_register_column)
@@ -586,6 +671,17 @@ namespace isa
             }
         }
 
+        bool solve_load_add(instruction& mov)
+        {
+            table_lookup tl;
+            tl.y = mov.source.lookup_row.data->value;
+            tl.x = mov.source.lookup_column.data->value;
+            *mov.destination.data = mov.source.lookup_table->get(tl);
+            if (trace) {
+                std::cout << "load_add " << get_name(mov.destination) << " = " << tl.x << "+" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << " " << get_name(*mov.destination.data) << std::endl;
+            }
+        }
+
         void run_load_carry(instruction& mov)
         {
             table_lookup tl;
@@ -597,6 +693,15 @@ namespace isa
             }
         }
 
+        bool solve_load_carry(instruction& mov)
+        {
+            table_lookup tl;
+            tl.y = mov.source.lookup_row.data->value;
+            tl.x = mov.source.lookup_column.data->value;
+            *mov.destination.data = mov.source.lookup_table->get(tl);
+            if (trace) {
+                std::cout << "load_carry " << get_name(mov.destination) << " = " << tl.x << "c" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << " " << get_name(*mov.destination.data) << std::endl;
+            }
+        }
     };
-
 }
