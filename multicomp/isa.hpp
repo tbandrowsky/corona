@@ -33,6 +33,18 @@ namespace isa
             return values[tl.x][tl.y];
         }
 
+        inline table_lookup get(symbol s)
+        {
+            for (int i = 0; i < symbol_size; i++) {
+                for (int j = 0; j < symbol_size; j++) {
+                    if (values[i][j].value == s.value && values[i][j].version == s.version) {
+                        return { i, j };
+                    }
+                }
+            }
+            return { -1, -1 };
+        }
+
         void print()
         {
             std::cout << std::setw(5) << " ";
@@ -673,12 +685,13 @@ namespace isa
 
         bool solve_load_add(instruction& mov)
         {
-            table_lookup tl;
-            tl.y = mov.source.lookup_row.data->value;
-            tl.x = mov.source.lookup_column.data->value;
-            *mov.destination.data = mov.source.lookup_table->get(tl);
+            table_lookup tl = mov.source.lookup_table->get(*mov.destination.data);
+
+            mov.source.lookup_row.data->value = tl.y;
+            mov.source.lookup_column.data->value = tl.x;
+
             if (trace) {
-                std::cout << "load_add " << get_name(mov.destination) << " = " << tl.x << "+" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << " " << get_name(*mov.destination.data) << std::endl;
+                std::cout << "solve_add " << get_name(mov.destination) << " = " << tl.x << "+" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << " " << get_name(*mov.destination.data) << std::endl;
             }
         }
 
