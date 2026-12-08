@@ -7325,7 +7325,8 @@ grant_type=authorization_code
 			data.put_member("team_name", team_name);
 			data.put_member("team_owner", team["team_owner"].as_string());
 			json members = team["members"];
-			data.put_member("members", members.array() ? members.clone() : jp.create_array());
+			members = members.array() ? members.clone() : jp.create_array();
+			data.put_member("members", members);
 
 			if (is_owner) {
 				json pending = jp.create_array();
@@ -7500,7 +7501,8 @@ grant_type=authorization_code
 
 			json data = jp.create_object();
 			data.put_member_i64("zenny_balance", user["zenny_balance"].as_int64_t());
-			data.put_member("transactions", get_zenny_transactions(user_name, limit));
+			json zennies = get_zenny_transactions(user_name, limit);
+			data.put_member("transactions", zennies);
 			return team_call_response(_request, true, "Ok", data, method_timer);
 		}
 
@@ -7799,7 +7801,8 @@ grant_type=authorization_code
 			if (not check_message(_request, { auth_general }, user_name, user_auth))
 				return team_call_response(_request, false, "Denied", jp.create_object(), method_timer);
 			json data = jp.create_object();
-			data.put_member("packages", paypal_packages.array() ? paypal_packages.clone() : jp.create_array());
+			paypal_packages = paypal_packages.array() ? paypal_packages.clone() : jp.create_array();
+			data.put_member("packages", paypal_packages);
 			return team_call_response(_request, true, "Ok", data, method_timer);
 		}
 
@@ -8434,7 +8437,8 @@ grant_type=authorization_code
 			data.put_member_i64("zenny_balance", balance_after);
 			data.put_member("instance_class_name", instance_class_name);
 			data.put_member_i64("instance_object_id", instance_object_id);
-			data.put_member("state", run->get_state());
+			json state = run->get_state();
+			data.put_member("state", state);
 			return team_call_response(_request, true, "Started " + run_name, data, method_timer);
 		}
 
@@ -8511,7 +8515,8 @@ grant_type=authorization_code
 				json data = jp.create_object();
 				data.put_member("run_key", run_key);
 				data.put_member("status", std::string("running"));
-				data.put_member("state", existing->get_state());
+				json state = existing->get_state();
+				data.put_member("state", state);
 				return team_call_response(_request, true, "Already running", data, method_timer);
 			}
 
@@ -8564,7 +8569,8 @@ grant_type=authorization_code
 			data.put_member("model_name", model_name);
 			data.put_member("team_name", team_name);
 			data.put_member("status", std::string("running"));
-			data.put_member("state", run->get_state());
+			json state = run->get_state();
+			data.put_member("state", state);
 			return team_call_response(_request, true, "Resumed " + run_record["run_name"].as_string(), data, method_timer);
 		}
 
@@ -8639,7 +8645,8 @@ grant_type=authorization_code
 			data.put_member("run_key", run_key);
 			data.put_member_i64("queued", queued);
 			// state as of the last processed input; this call's messages show up on the next poll
-			data.put_member("state", run->get_state());
+			json state = run->get_state();
+			data.put_member("state", state);
 			return team_call_response(_request, true, "Ok", data, method_timer);
 		}
 
