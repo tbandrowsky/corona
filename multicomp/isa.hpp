@@ -685,6 +685,7 @@ namespace isa
 
         bool solve_load_add(instruction& mov)
         {
+            // there is a problem in the reverse table lookups.
             table_lookup tl = mov.source.lookup_table->get(*mov.destination.data);
 
             mov.source.lookup_row.data->value = tl.y;
@@ -708,12 +709,13 @@ namespace isa
 
         bool solve_load_carry(instruction& mov)
         {
-            table_lookup tl;
-            tl.y = mov.source.lookup_row.data->value;
-            tl.x = mov.source.lookup_column.data->value;
-            *mov.destination.data = mov.source.lookup_table->get(tl);
+            table_lookup tl = mov.source.lookup_table->get(*mov.destination.data);
+
+            mov.source.lookup_row.data->value = tl.y;
+            mov.source.lookup_column.data->value = tl.x;
+
             if (trace) {
-                std::cout << "load_carry " << get_name(mov.destination) << " = " << tl.x << "c" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << " " << get_name(*mov.destination.data) << std::endl;
+                std::cout << "solve_load_carry " << get_name(mov.destination) << " = " << tl.x << "c" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << " " << get_name(*mov.destination.data) << std::endl;
             }
         }
     };
