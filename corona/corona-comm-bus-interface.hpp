@@ -60,7 +60,7 @@ namespace corona
 		virtual corona_client_response get_classes(corona_instance _instance) = 0;
 		virtual corona_client_response get_class(corona_instance _instance, std::string class_name) = 0;
 		virtual corona_client_response put_class(corona_instance _instance, json _class_data) = 0;
-
+		
 		virtual void play_audio(audio_function _generator, float _volume = 1.0f, double _duration = -1.0) = 0;
 
 		virtual corona_client_response remote_register_user(json _user) = 0;
@@ -119,7 +119,6 @@ namespace corona
 
 	protected:
 
-		std::shared_ptr<corona::game::engine_interface> local_gaming;
 		audio_synth_engine	 local_audio_synth;
 
 	public:
@@ -417,30 +416,56 @@ namespace corona
 			return t.as_double();
 		}
 
+		virtual void play_audio(audio_function _generator, float _volume = 1.0f, double _duration = -1.0)
+		{
+			local_audio_synth.play(_generator, _volume, _duration);
+		}
+
 		virtual corona_client_response local_get_games()
 		{
 			json_parser jp;
 			json filter = jp.create_object();
-			filter.put_member_string("class_name", "mini_game");
+			filter.put_member_string("class_name", "game");
 			auto result = query_objects(corona_instance::local, filter);
 			return result;
 		}
 
-		virtual std::shared_ptr<corona::game::adventure_interface> local_start_adventure(json _game)
+		virtual corona_client_response local_get_maps()
 		{
-            auto new_session = local_gaming->new_adventure(_game);
-			return new_session;
+			json_parser jp;
+			json filter = jp.create_object();
+			filter.put_member_string("class_name", "map");
+			auto result = query_objects(corona_instance::local, filter);
+			return result;
 		}
 
-		virtual void local_stop_adventure(std::shared_ptr<corona::game::adventure_interface> _session)
+		virtual corona_client_response local_create_game(std::string _map_name)
 		{
-			local_gaming->close_adventure(_session);
+			json_parser jp;
+			json filter = jp.create_object();
+			filter.put_member_string("class_name", "game");
+			auto result = query_objects(corona_instance::local, filter);
+			return result;
 		}
 
-		virtual void play_audio(audio_function _generator, float _volume = 1.0f, double _duration = -1.0)
+		virtual corona_client_response local_run_game(object_reference _game)
 		{
-			local_audio_synth.play(_generator, _volume, _duration);
-        }
+			json_parser jp;
+			json filter = jp.create_object();
+			filter.put_member_string("class_name", "game");
+			auto result = query_objects(corona_instance::local, filter);
+			return result;
+		}
+
+		virtual corona_client_response local_stop_game(object_reference _game)
+		{
+			json_parser jp;
+			json filter = jp.create_object();
+			filter.put_member_string("class_name", "game");
+			auto result = query_objects(corona_instance::local, filter);
+			return result;
+		}
+
 
 	protected:
 		std::map<int, std::shared_ptr<json_object>> batch_data;

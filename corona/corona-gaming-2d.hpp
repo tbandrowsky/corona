@@ -8,7 +8,7 @@ namespace corona
 	// eventually we want to define a game whose various pieces can 
     // come from either a local corona, or a remote corona, and the game engine will handle the differences.
 	// or, we say all access is through local corona, so that, they can be stitched into a fabric.
-	namespace game
+	namespace gaming
 	{
 
 		class piece_code : public corona_object
@@ -54,6 +54,9 @@ namespace corona
 			activity() {
 				class_name = "activity";
 			}
+			activity(corona_database* _db) : corona_object(_db) {
+				class_name = "activity";
+			}
 			activity(const activity& _src) = default;
 			activity(activity&& _src) = default;
 			activity& operator =(const activity& _src) = default;
@@ -92,6 +95,9 @@ namespace corona
 			essay() {
 				class_name = "essay";
 			}
+			essay(corona_database* _db) : activity(_db) {
+				class_name = "essay";
+			}
 			essay(const essay& _src) = default;
 			essay(essay&& _src) = default;
 			essay& operator =(const essay& _src) = default;
@@ -128,6 +134,9 @@ namespace corona
 			timepoint_change() {
 				class_name = "timepoint_change";
 			}
+			timepoint_change(corona_database* _db) : corona_object(_db) {
+				class_name = "timepoint_change";
+			}
 			timepoint_change(const timepoint_change& _src) = default;
 			timepoint_change(timepoint_change&& _src) = default;
 			timepoint_change& operator =(const timepoint_change& _src) = default;
@@ -154,6 +163,9 @@ namespace corona
 			json_object	    new_value;
 
 			value_change() {
+				class_name = "value_change";
+			}
+			value_change(corona_database* _db) : timepoint_change(_db) {
 				class_name = "value_change";
 			}
 			value_change(const value_change& _src) = default;
@@ -189,6 +201,9 @@ namespace corona
 			audio_change() {
 				class_name = "audio_change";
 			}
+			audio_change(corona_database* _db) : timepoint_change(_db) {
+				class_name = "audio_change";
+			}
 			audio_change(const audio_change& _src) = default;
 			audio_change(audio_change&& _src) = default;
 			audio_change& operator =(const audio_change& _src) = default;
@@ -219,6 +234,9 @@ namespace corona
             std::vector<std::shared_ptr<timepoint_change>> changes;
 
 			timepoint() {
+				class_name = "timepoint";
+			}
+			timepoint(corona_database* _db) : corona_object(_db) {
 				class_name = "timepoint";
 			}
 			timepoint(const timepoint& _src) = default;
@@ -274,6 +292,9 @@ namespace corona
 			corona_object_history history;
 
 			frame() {
+				class_name = "frame";
+			}
+			frame(corona_database* _db) : corona_object(_db) {
 				class_name = "frame";
 			}
 			frame(const frame& _src) = default;
@@ -428,6 +449,9 @@ namespace corona
             bitmap_frame(bitmap_frame&& _src) = default;
             bitmap_frame& operator =(const bitmap_frame& _src) = default;
             bitmap_frame& operator =(bitmap_frame&& _src) = default;
+			bitmap_frame(corona_database* _db) : frame(_db) {
+				class_name = "bitmap_frame";
+			}
 
             virtual void get_json(json& _dest)  const override
 			{
@@ -495,6 +519,9 @@ namespace corona
 			generalBrushRequest stroke;
             double stroke_width = 1.0;
 
+			vector_frame(corona_database* _db) : frame(_db) {
+				class_name = "vector_frame";
+			}
 			vector_frame() {
                 class_name = "vector_frame";
 			}
@@ -585,6 +612,9 @@ namespace corona
 			animation() {
                 class_name = "animation";
 				total_animation_time = (std::rand() % 100) *.01;
+			}
+			animation(corona_database* _db) : corona_object(_db) {
+				class_name = "animation";
 			}
 
 			animation(const animation& _src) = default;
@@ -707,8 +737,12 @@ namespace corona
 
 		public:
 			piece_type() {
-				class_name = "piece";
+				class_name = "piece_type";
 			}
+			piece_type(corona_database* _db) : corona_object(_db) {
+				class_name = "piece_type";
+			}
+
 			piece_type(const piece_type& _src) = default;
 			piece_type(piece_type&& _src) = default;
 			piece_type& operator =(const piece_type& _src) = default;
@@ -2139,7 +2173,7 @@ namespace corona
 
 		public:
 
-			adventure_base(comm_desktop_bus_interface* _bus, json& _src) 
+			adventure_base(corona_database * _db, json& _src) : corona_object(_db)
 			{
 				class_name = "adventure";
 			}
@@ -2213,12 +2247,15 @@ namespace corona
 
 			virtual void get_json(json& _dest) const override
 			{
-				actor::get_json(_dest);
+				corona_object::get_json(_dest);
+				json_parser jp;
+                json jpieces = jp.vector_to_jarray(pieces);
+                _dest.put_member("pieces", jpieces);
 			}
 
 			virtual void put_json(json& _src) override
 			{
-				actor::put_json(_src);
+				corona_object::put_json(_src);
 			}
 
 			virtual void create_map() = 0;
@@ -2233,12 +2270,13 @@ namespace corona
 
 		public:
 
-			top_down_adventure(comm_desktop_bus_interface* _bus, json& _src) : adventure_base(_bus, _src)
+			top_down_adventure(corona_database* _db, json& _src) : adventure_base(_db, _src)
 			{
 				class_name = "top_down_adventure";
 				instance = corona_instance::local;
-				init();
 				put_json(_src);
+				pieces.clear();
+				init();
 			}
 
 			top_down_adventure(const top_down_adventure& _src) = default;
@@ -2313,7 +2351,7 @@ namespace corona
 
 			// This has to be const because we want the assertion that this doesn't modify the map or the pieces,
 			// and only finds their state
-			collision_event model_piece(std::shared_ptr<set> _map, piece_collection_iterator _current, double _elapsed_secs) const;
+			collision_event model_piece(std::shared_ptr<map> _map, piece_collection_iterator _current, double _elapsed_secs) const;
 			collision_event find_closest_collision(double delta) const;
 
 			virtual void run_active(double delta, double elapsed);
@@ -2324,6 +2362,55 @@ namespace corona
 
 			virtual job_notify execute(job_queue* _callingQueue, DWORD _bytesTransferred, BOOL _success);
 			virtual bool queued(job_queue* _queue);
+
+			std::shared_ptr<top_down_adventure> p = std::make_shared<top_down_adventure>(db, this);
+			json_parser jp;
+
+			if (pmap->tile_strings.size() > 0 && pmap->tile_codes.size() > 0)
+			{
+				DirectX::XMVECTOR icurrent = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
+				DirectX::XMVECTOR irow = DirectX::XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+				DirectX::XMVECTOR icol = DirectX::XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);
+				DirectX::XMVECTOR tile_position = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
+
+				for (auto& ts : pmap->tile_strings) {
+					auto row = split(ts, ' ');
+					for (auto pa : row)
+					{
+						if (pmap->tile_codes.find(pa) != pmap->tile_codes.end()) {
+							auto& pc = pmap->tile_codes[pa];
+
+							json jpiece = jp.create_object();
+
+							json piece_type_key = jp.create_object();
+							piece_type_key.put_member("piece_type", pc.piece_type);
+
+							db->get_object(piece_type_key);
+
+							if (p) {
+								p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
+								p->size = tile_size;
+								auto pn = std::dynamic_pointer_cast<piece>(p);
+								current->pieces.insert_or_assign(pn->to_reference(), pn);
+							}
+						}
+						else
+						{
+							auto p = _gbus.create_piece_of_type(pa);
+							if (p) {
+								p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
+								p->size = tile_size;
+								auto pn = std::dynamic_pointer_cast<piece>(p);
+								current->pieces.insert_or_assign(pn->to_reference(), pn);
+							}
+						}
+						icurrent = DirectX::XMVectorAdd(icurrent, icol);
+					}
+					DirectX::XMVectorSetX(icurrent, 0.0f);
+					icurrent = DirectX::XMVectorAdd(icurrent, irow);
+				}
+			}
+
 
 		};
 
@@ -2362,149 +2449,14 @@ namespace corona
 				pmap->put_json(jmap);
 			}
 
-			virtual void new_topdown_adventure(adventure_app_interface& _gbus)
+			std::shared_ptr<top_down_adventure> new_adventure()
 			{
-				pieces.clear();
 
-				if (tile_strings.size() > 0 && tile_codes.size() > 0)
-				{
-					DirectX::XMVECTOR icurrent = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
-					DirectX::XMVECTOR irow = DirectX::XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
-					DirectX::XMVECTOR icol = DirectX::XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);
-					DirectX::XMVECTOR tile_position = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
 
-					for (auto& ts : tile_strings) {
-						auto row = split(ts, ' ');
-						for (auto pa : row)
-						{
-							if (tile_codes.find(pa) != tile_codes.end()) {
-								auto& pc = tile_codes[pa];
-								auto p = _gbus.create_piece_of_type(pc.piece_type);
-								if (p) {
-									p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
-									p->size = tile_size;
-									auto pn = std::dynamic_pointer_cast<piece>(p);
-									current->pieces.insert_or_assign(pn->to_reference(), pn);
-								}
-							}
-							else
-							{
-								auto p = _gbus.create_piece_of_type(pa);
-								if (p) {
-									p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
-									p->size = tile_size;
-									auto pn = std::dynamic_pointer_cast<piece>(p);
-									current->pieces.insert_or_assign(pn->to_reference(), pn);
-								}
-							}
-							icurrent = DirectX::XMVectorAdd(icurrent, icol);
-						}
-						DirectX::XMVectorSetX(icurrent, 0.0f);
-						icurrent = DirectX::XMVectorAdd(icurrent, irow);
-					}
-				}
-
-				for (auto [k, p] : start->pieces) {
-					auto np = p->copy(corona_instance::local);
-					auto np_cast = std::dynamic_pointer_cast<piece>(np);
-					current->pieces.insert_or_assign(np_cast->to_reference(), np_cast);
-				}
+				return p;
 			}
 
 		};
-
-        class engine : public engine_interface
-		{
-			comm_desktop_bus_interface*bus;
-			corona_instance instance = corona_instance::local;
-			std::vector<std::shared_ptr<adventure_base>> adventures;
-
-		public:
-
-			engine(comm_desktop_bus_interface* _db) : bus(_db)
-			{
-
-			}
-
-            engine(const engine& _src) = default;
-            engine(engine&& _src) = default;
-            engine& operator =(const engine& _src) = default;
-            engine& operator =(engine&& _src) = default;
-
-			virtual ~engine()
-			{
-
-			}
-
-			std::shared_ptr<adventure_interface> new_adventure(json _world_key)
-			{
-				json_parser jp;
-
-				// grab a copy of the mini_game,
-				// and then copy it to a new session.
-
-				json copy_plan = jp.create_object();
-
-				json copy_from = jp.create_object();
-				copy_from.copy_member("class_name", _world_key);
-				copy_from.copy_member("object_id", _world_key);
-
-				json copy_to = jp.create_object();
-				copy_to.put_member_string("class_name", "game");
-
-				json copy_transform = jp.create_object();
-				copy_transform.put_member_string("class_name", "adventure");
-
-				copy_plan.put_member("from", copy_from);
-				copy_plan.put_member("to", copy_to);
-				copy_plan.put_member("transform", copy_transform);
-
-				auto ccr = bus->copy_object(instance, copy_plan);
-				if (ccr.success) {
-					json new_session = ccr.data;
-					std::shared_ptr<top_down_adventure> session = std::make_shared<top_down_adventure>(bus, new_session);
-					session->create_map();
-					adventures.push_back(session);
-					return session;
-				}
-
-				return nullptr;
-			}
-
-			std::shared_ptr<adventure_interface> load_adventure(json _game_key)
-			{
-				json_parser jp;
-				auto result = bus->get_object(instance, _game_key);
-				if (result.success) {
-					std::shared_ptr<top_down_adventure> session = std::make_shared<top_down_adventure>(bus, result.data);
-					adventures.push_back(session);
-					return session;
-				}
-				return nullptr;
-			}
-
-			void save_adventure(std::shared_ptr<adventure_interface> _game)
-			{
-				json_parser jp;
-				json jsession = jp.create_object();
-				_game->get_json(jsession);
-				bus->put_object(instance, jsession);
-			}
-
-			void close_adventure(std::shared_ptr<adventure_interface> _game)
-			{
-				_game->set_exit();
-				std::remove(adventures.begin(), adventures.end(), _game);
-			}
-		};
-
-		std::shared_ptr<engine_interface> engine_factory::create_engine(system_monitoring_interface*_bus)
-		{
-			auto busorama = dynamic_cast<comm_desktop_bus_interface*>(_bus);
-            auto ptr = std::make_shared<engine>(busorama);
-            auto result = std::dynamic_pointer_cast<engine_interface>(ptr);
-			return result;
-		}
 
 		/// gets called when a piece is used by a player.  default impl does nothing, and use is like a blah verb.
 		/// </summary>

@@ -216,7 +216,7 @@
         "walking_velocity": "double",
         "running_velocity": "double",
         "throwing_velocity": "double",
-        "workflow": "workflow",
+        "workflow": "workflow"
       }
     },
     {
@@ -306,7 +306,7 @@
       "class_description": "a gaming switch",
       "fields": {
         "state": "string",
-        "states": [ "string" ]        
+        "states": [ "string" ]
       }
     },
     {
@@ -532,30 +532,16 @@
       },
       "indexes": {
         "idx_piece_code_type": {
-          "index_keys": "piece_type"
+          "index_keys": [ "piece_type" ]
         }
       }
     },
     {
-      "class_name": "map",
+      "class_name": "game",
       "base_class_name": "game_base",
-      "class_description": "a gaming map",
-      "parents": [ "adventure", "game" ],
-      "fields": {
-        "name": "string",
-        "description": "string",
-        "contents": "[ piece ]",
-        "tile_strings": [ "string" ],
-        "tile_size": "vector",
-        "tile_codes": [ "piece_code" ]
-      }
-    },
-    {
-      "class_name": "adventure",
-      "base_class_name": "game_base",
-      "class_description": "playing a game is having an adventure",
-      "parents": [ "game" ],
+      "class_description": "playing a game with a map",
       "full_text": [ "name", "description" ],
+      "parents": [ "map" ],
       "fields": {
         "name": {
           "field_type": "string",
@@ -571,6 +557,8 @@
           "field_type": "string",
           "label": "Description"
         },
+        "owner": "string",
+        "users": "[ string ]",
         "pieces": "[ piece ]",
         "state": {
           "field_type": "string",
@@ -581,27 +569,17 @@
       }
     },
     {
-      "class_name": "game",
+      "class_name": "map",
       "base_class_name": "game_base",
-      "class_description": "A world with rules one may adventure in",
+      "class_description": "a gaming map",
       "fields": {
-        "name": {
-          "field_type": "string",
-          "label": "Name",
-          "max_length": 100
-        },
-        "description": {
-          "field_type": "string",
-          "label": "Description"
-        },
-        "type_name": "string",
-        "map": "map",
-        "adventures": [ "adventure" ]
-      },
-      "indexes": {
-        "game_name_index": {
-          "index_keys": [ "name" ]
-        }
+        "name": "string",
+        "description": "string",
+        "contents": "[ piece ]",
+        "tile_strings": [ "string" ],
+        "tile_size": "vector",
+        "tile_codes": [ "piece_code" ],
+        "games": "[ game ]"
       }
     },
     {
@@ -831,8 +809,7 @@
       "wand": "default",
       "stick": "default",
       "hit": "default",
-      "set": "default",
-      "adventure": "default"
+      "set": "default"
     },
     "objects": [
       {

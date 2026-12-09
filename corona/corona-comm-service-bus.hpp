@@ -4210,7 +4210,6 @@ Bind get classes
 			return response;
 		}
 
-
 	};
 }
 
