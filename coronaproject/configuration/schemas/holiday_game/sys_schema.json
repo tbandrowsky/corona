@@ -206,16 +206,6 @@
       }
     },
     {
-      "class_name": "piece_list",
-      "base_class_name": "game_base",
-      "class_description": "a list of gaming pieces",
-      "parents": [ "map", "switcher" ],
-      "fields": {
-        "state": "string",
-        "pieces ": [ "piece" ]
-      }
-    },
-    {
       "class_name": "actor",
       "base_class_name": "piece",
       "class_description": "a gaming player",
@@ -316,7 +306,7 @@
       "class_description": "a gaming switch",
       "fields": {
         "state": "string",
-        "sets": [ "piece_list" ]
+        "states": [ "string" ]        
       }
     },
     {
@@ -547,14 +537,14 @@
       }
     },
     {
-      "class_name": "set",
+      "class_name": "map",
       "base_class_name": "game_base",
       "class_description": "a gaming map",
-      "parents": [ "theater" ],
+      "parents": [ "adventure", "game" ],
       "fields": {
         "name": "string",
         "description": "string",
-        "contents": "[ piece_list ]",
+        "contents": "[ piece ]",
         "tile_strings": [ "string" ],
         "tile_size": "vector",
         "tile_codes": [ "piece_code" ]
@@ -581,7 +571,7 @@
           "field_type": "string",
           "label": "Description"
         },
-        "stage": "set",
+        "pieces": "[ piece ]",
         "state": {
           "field_type": "string",
           "label": "State",
@@ -591,26 +581,8 @@
       }
     },
     {
-      "class_name": "activity",
-      "base_class_name": "game_base",
-      "class_description": "An activity",
-      "full_text": [ "name", "description", "image" ],
-      "fields": {
-        "name": {
-          "field_type": "string",
-          "label": "Name",
-          "max_length": 100
-        },
-        "description": {
-          "field_type": "string",
-          "label": "Description"
-        },
-        "image": "bitmap"
-      }
-    },
-    {
       "class_name": "game",
-      "base_class_name": "activity",
+      "base_class_name": "game_base",
       "class_description": "A world with rules one may adventure in",
       "fields": {
         "name": {
@@ -623,7 +595,7 @@
           "label": "Description"
         },
         "type_name": "string",
-        "stage": "set",
+        "map": "map",
         "adventures": [ "adventure" ]
       },
       "indexes": {

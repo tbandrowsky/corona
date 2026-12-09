@@ -19,18 +19,20 @@ namespace isa
     class table_lookup
     {
     public:
-        int x; 
-        int y;
+        symbol x; 
+        symbol y;
     };
 
     class table
     {
     public:
         symbol values[symbol_size][symbol_size];
+        symbol row[symbol_size];
+        symbol column[symbol_size];
 
         inline symbol get(table_lookup tl)
         {
-            return values[tl.x][tl.y];
+            return values[tl.x.value][tl.y.value];
         }
 
         inline table_lookup get(symbol s)
@@ -38,7 +40,7 @@ namespace isa
             for (int i = 0; i < symbol_size; i++) {
                 for (int j = 0; j < symbol_size; j++) {
                     if (values[i][j].value == s.value && values[i][j].version == s.version) {
-                        return { i, j };
+                        return { column[i], row[j] };
                     }
                 }
             }
@@ -70,20 +72,18 @@ namespace isa
     class add_table : public table
     {
     public:
-        add_table() 
+        add_table(std::vector<symbol>& _versions)
         {
-            int versions[symbol_size] = { 0 };
-
             for (int i = 0; i < symbol_size; i++)
             {
                 for (int j = 0; j < symbol_size; j++)
                 {
                     int c = (i + j) % symbol_size;
-                    int v = versions[c];
+                    int v = _versions[c].value;
                     symbol x;
                     x.value = c;
                     x.version = v;
-                    versions[c]++;
+                    _versions[c].value++;
                     this->values[i][j] = x;
                 }
             }
@@ -93,20 +93,18 @@ namespace isa
     class carry_table : public table
     {
     public:
-        carry_table()
+        carry_table(std::vector<symbol>& _versions)
         {
-            int versions[symbol_size] = { 0 };
-
             for (int i = 0; i < symbol_size; i++)
             {
                 for (int j = 0; j < symbol_size; j++)
                 {
                     int c = (i + j) / symbol_size;
-                    int v = versions[c];
+                    int v = _versions[c].value;
                     symbol x;
                     x.value = c;
                     x.version = v;
-                    versions[c]++;
+                    _versions[c].value++;
                     values[i][j] = x;
                 }
             }
@@ -177,11 +175,11 @@ namespace isa
     class operand
     {
     public:
-        register_reference  register_source;
-        symbol              immediate_source;
-        register_reference  lookup_column;
-        register_reference  lookup_row;
-        table*              lookup_table;
+        register_reference                  register_source;
+        symbol                              immediate_source;
+        register_reference                  lookup_column;
+        register_reference                  lookup_row;
+        std::shared_ptr<table>              lookup_table;
     };
 
     class instruction
@@ -193,12 +191,15 @@ namespace isa
         symbol                value;
     };
 
-    class addition_calculator {
-
-
+    class addition_calculator 
+    {
     public:
 
-        addition_calculator(int _column_count)
+        std::vector<symbol> versions;
+        std::vector<add_table> add_tables;
+        std::vector<carry_table> carry_tables;
+
+        addition_calculator(int _column_count) 
         {
             column_count = _column_count;
 
@@ -479,7 +480,6 @@ namespace isa
                 decorated_result += std::format("{}#{}", R[i].value, R[i].version) + " ";
             }
 
-            std::cout << result << " <= " << decorated_result << " = " << _top << " + " << _bottom << std::endl;
         }
 
 
@@ -606,7 +606,10 @@ namespace isa
 
         bool solve_load_immediate(instruction& mov)
         {
-            mov.source.immediate_source = *mov.destination.data;
+            if (mov.destination.data->value != mov.source.immediate_source.value || mov.destination.data->value != mov.source.immediate_source.version) {
+                std::cout << "Conflict detected: " << get_name(mov.destination) << " != " << get_name(mov.source.immediate_source) << std::endl;
+                return false;
+            }
             if (trace) {
                 std::cout << "load_immediate " << get_name(mov.destination) << " = " << get_name(mov.source.immediate_source) << std::endl;
             }
@@ -658,20 +661,6 @@ namespace isa
             instructions.push_back(ldadd);
         }
 
-        void load_carry(register_name _dest_register_name, int _dest_index, register_name _src_register_row, register_name _src_register_column)
-        {
-            instruction ldcarry;
-            ldcarry.destination = register_id(_dest_register_name, _dest_index);
-            load_register_reference(ldcarry.destination);
-            ldcarry.source.lookup_table = &carry;
-            ldcarry.source.lookup_row = register_id(_src_register_row, 0);
-            load_register_reference(ldcarry.source.lookup_row);
-            ldcarry.source.lookup_column = register_id(_src_register_column, 0);
-            load_register_reference(ldcarry.source.lookup_column);
-            ldcarry.type = op_code::load_carry;
-            instructions.push_back(ldcarry);
-        }
-       
         void run_load_add(instruction& mov)
         {
             table_lookup tl;
@@ -695,6 +684,21 @@ namespace isa
                 std::cout << "solve_add " << get_name(mov.destination) << " = " << tl.x << "+" << tl.y << " <= " << get_name(mov.source.lookup_row) << " x " << get_name(mov.source.lookup_column) << " " << get_name(*mov.destination.data) << std::endl;
             }
         }
+
+        void load_carry(register_name _dest_register_name, int _dest_index, register_name _src_register_row, register_name _src_register_column)
+        {
+            instruction ldcarry;
+            ldcarry.destination = register_id(_dest_register_name, _dest_index);
+            load_register_reference(ldcarry.destination);
+            ldcarry.source.lookup_table = &carry;
+            ldcarry.source.lookup_row = register_id(_src_register_row, 0);
+            load_register_reference(ldcarry.source.lookup_row);
+            ldcarry.source.lookup_column = register_id(_src_register_column, 0);
+            load_register_reference(ldcarry.source.lookup_column);
+            ldcarry.type = op_code::load_carry;
+            instructions.push_back(ldcarry);
+        }
+       
 
         void run_load_carry(instruction& mov)
         {

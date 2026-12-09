@@ -18,7 +18,7 @@ namespace corona
             std::string piece_class;
 			std::string piece_type;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest) const override
 			{
 				json_parser jp;
 
@@ -28,7 +28,7 @@ namespace corona
 				_dest.put_member("piece_type", piece_type);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
                 piece_code = _src["piece_code"].as_string();
@@ -59,7 +59,7 @@ namespace corona
 			activity& operator =(const activity& _src) = default;
 			activity& operator =(activity&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				json_parser jp;
 
@@ -68,11 +68,11 @@ namespace corona
                 _dest.put_member("name", name);
                 _dest.put_member("description", description);
 				auto jbm = jp.create_object();
-                bitmap.put_json(jbm);
+                bitmap.get_json(jbm);
                 _dest.put_member("image", jbm);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
 
@@ -97,7 +97,7 @@ namespace corona
 			essay& operator =(const essay& _src) = default;
 			essay& operator =(essay&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				json_parser jp;
 
@@ -105,11 +105,11 @@ namespace corona
 				_dest.put_member("name", name);
 				_dest.put_member("description", description);
 				auto jbm = jp.create_object();
-				bitmap.put_json(jbm);
+				bitmap.get_json(jbm);
 				_dest.put_member("image", jbm);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
 
@@ -133,14 +133,14 @@ namespace corona
 			timepoint_change& operator =(const timepoint_change& _src) = default;
 			timepoint_change& operator =(timepoint_change&& _src) = default;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest)  const override
 			{
 				json_parser jp;
 
 				corona_object::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
 			}
@@ -161,7 +161,7 @@ namespace corona
 			value_change& operator =(const value_change& _src) = default;
 			value_change& operator =(value_change&& _src) = default;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest)  const override
 			{
 				json_parser jp;
 
@@ -170,7 +170,7 @@ namespace corona
                 _dest.put_member("new_value", new_value);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
 
@@ -194,14 +194,14 @@ namespace corona
 			audio_change& operator =(const audio_change& _src) = default;
 			audio_change& operator =(audio_change&& _src) = default;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest)  const override
 			{
 				json_parser jp;
 
 				timepoint_change::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				timepoint_change::put_json(_src);
 				
@@ -226,7 +226,7 @@ namespace corona
 			timepoint& operator =(const timepoint& _src) = default;
 			timepoint& operator =(timepoint&& _src) = default;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest)  const override
 			{
 				json_parser jp;
 
@@ -243,7 +243,7 @@ namespace corona
 				_dest.put_member("changes", jchanges);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
 				elapsed_seconds = _src["elapsed_seconds"].as_double();
@@ -281,7 +281,7 @@ namespace corona
 			frame& operator =(const frame& _src) = default;
 			frame& operator =(frame&& _src) = default;
 
-			virtual void get_json(json& _dest) const	
+			virtual void get_json(json& _dest)  const override
 			{
 				json_parser jp;
 
@@ -293,7 +293,7 @@ namespace corona
                 _dest.put_member("view_box", view_box);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
 				name = _src["name"].as_string();
@@ -429,7 +429,7 @@ namespace corona
             bitmap_frame& operator =(const bitmap_frame& _src) = default;
             bitmap_frame& operator =(bitmap_frame&& _src) = default;
 
-            virtual void get_json(json& _dest) const	
+            virtual void get_json(json& _dest)  const override
 			{
 				json_parser jp;
 				frame::get_json(_dest);
@@ -438,7 +438,7 @@ namespace corona
 				_dest.put_member("bitmap", jbitmap);
             }
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				frame::put_json(_src);
 				json jbitmap = _src["bitmap"];
@@ -503,7 +503,7 @@ namespace corona
 			vector_frame& operator =(const vector_frame& _src) = default;
 			vector_frame& operator =(vector_frame&& _src) = default;
 
-			virtual void get_json(json& _dest) const	
+			virtual void get_json(json& _dest) const override	
 			{
 				json_parser jp;
 				frame::get_json(_dest);
@@ -519,7 +519,7 @@ namespace corona
 				_dest.put_member("stroke_width", stroke_width);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				frame::put_json(_src);
 				json jpath = _src["shape"];
@@ -612,7 +612,7 @@ namespace corona
 				}
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				json_parser jp;
 
@@ -668,7 +668,7 @@ namespace corona
                 }
 			}
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest) const override
 			{
 				corona_object::get_json(_dest);
 				_dest.put_member("name", name);
@@ -726,7 +726,7 @@ namespace corona
 
 			std::shared_ptr<chest_field> inventory;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest) const override
 			{
 				json_parser jp;
 
@@ -758,7 +758,7 @@ namespace corona
 
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
 
@@ -859,7 +859,7 @@ namespace corona
 			}
 
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
 
@@ -895,7 +895,7 @@ namespace corona
 				}
 			}
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest) const override
 			{
 				json_parser jp;
 
@@ -966,60 +966,6 @@ namespace corona
 		};
 
 
-		using piece_collection = std::map<object_reference, std::shared_ptr<piece>>;
-		using piece_collection_iterator = std::map<object_reference, std::shared_ptr<piece>>::iterator;
-
-		class piece_list : public corona_object
-		{
-		public:
-			piece_list() {
-				class_name = "piece_list";
-			}
-			piece_list(const piece_list& _src) = default;
-			piece_list(piece_list&& _src) = default;
-			piece_list& operator =(const piece_list& _src) = default;
-			piece_list& operator =(piece_list&& _src) = default;
-
-			std::string state;
-            std::map<object_reference, std::shared_ptr<piece>> pieces;
-
-			virtual void get_json(json& _dest) const
-			{
-				json_parser jp;
-
-				corona_object::get_json(_dest);
-				_dest.put_member("state", state);
-				json j = jp.create_array();
-				for (const auto& [id, p] : pieces) {
-                    json pj = jp.create_object();
-                    p->get_json(pj);
-                    j.push_back(pj);
-				}
-				_dest.put_member("pieces", j);
-			}
-
-			virtual void put_json(json& _src)
-			{
-				corona_object::put_json(_src);
-				state = _src["state"].as_string();
-                json jpieces = _src["pieces"];
-				if (jpieces.array()) {
-					pieces.clear();
-					for (int i = 0; i < jpieces.size(); i++) {
-						auto jpiece = jpieces.get_element(i);
-						if (!jpiece.object()) {
-							continue;
-						}
-						auto new_piece = db->construct_as<piece>(jpiece);
-						new_piece->put_json(jpiece);
-						pieces[new_piece->to_reference()] = new_piece;
-                    }
-				}
-			}
-
-			piece_collection_iterator begin() { return pieces.begin(); }
-			piece_collection_iterator end() { return pieces.end(); }
-		};
 
 		class feature : public piece
 		{
@@ -1036,7 +982,7 @@ namespace corona
 			function_scheduler<piece *> scheduler;
 
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest) const override
 			{
 				json_parser jp;
 				piece::get_json(_dest);
@@ -1045,7 +991,7 @@ namespace corona
                 _dest.put_member("scheduler", jtimer);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				piece::put_json(_src);
 				json timer = _src["scheduler"];
@@ -1068,14 +1014,14 @@ namespace corona
 
 			object_reference target_piece;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest) const override
 			{
 				json_parser jp;
 				piece::get_json(_dest);
                 _dest.put_member("target_piece", target_piece);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				piece::put_json(_src);
                 target_piece = _src["target_piece"].as_object_reference();
@@ -1096,12 +1042,12 @@ namespace corona
 			effect & operator=(const effect& _src) = default;
 			effect & operator=(effect&& _src) = default;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest) const override
 			{
 				piece::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				piece::put_json(_src);
 			}
@@ -1131,12 +1077,12 @@ namespace corona
 			spawn& operator =(const spawn& _src) = default;
 			spawn& operator =(spawn&& _src) = default;
 
-			virtual void get_json(json& _dest) const	
+			virtual void get_json(json& _dest) const override	
 			{
 				feature::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				feature::put_json(_src);
 			}
@@ -1154,12 +1100,12 @@ namespace corona
 			player_spawn& operator =(const player_spawn& _src) = default;
 			player_spawn& operator =(player_spawn&& _src) = default;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest) const override
 			{
 				spawn::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				spawn::put_json(_src);
 			}
@@ -1180,7 +1126,7 @@ namespace corona
 			npc_spawn& operator =(const npc_spawn& _src) = default;
 			npc_spawn& operator =(npc_spawn&& _src) = default;
 
-			virtual void get_json(json& _dest) const
+			virtual void get_json(json& _dest) const override
 			{
 				spawn::get_json(_dest);
 				json_parser jp;
@@ -1191,7 +1137,7 @@ namespace corona
                 _dest.put_member("task_scheduler", jscheduler);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				spawn::put_json(_src);
 				json jsc = _src["spawn_classes"];
@@ -1231,12 +1177,12 @@ namespace corona
 			lootbox& operator =(const lootbox& _src) = default;
 			lootbox& operator =(lootbox&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				feature::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				feature::put_json(_src);
 			}
@@ -1254,12 +1200,12 @@ namespace corona
 			lootspot& operator =(const lootspot& _src) = default;
 			lootspot& operator =(lootspot&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				feature::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				feature::put_json(_src);
 			}
@@ -1280,13 +1226,13 @@ namespace corona
 
 			bool passable;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest)const override
 			{
 				piece::get_json(_dest);
 				_dest.put_member("passable", passable);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src)override
 			{
 				piece::put_json(_src);
 				passable = _src["passable"].as_bool();
@@ -1307,53 +1253,33 @@ namespace corona
 			switcher& operator =(switcher&& _src) = default;
 
 			std::string state;
-            std::map<std::string, std::shared_ptr<piece_list>> sets;
+            std::vector<std::string> states;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				feature::get_json(_dest);
+                _dest.put_member("state", state);
+                json_parser jp;
+                json j = jp.vector_to_jarray(states);
+                _dest.put_member("states", j);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				feature::put_json(_src);
-
-                json jsets = _src["sets"];
-
-                auto members = jsets.get_members();
-
-				for (const auto& member : members) {
-					if (member.second.array()) {
-                        for (int i = 0; i < member.second.size(); i++) 
-						{
-                            auto piece_json = member.second[i];
-                            auto piece_ptr = std::make_shared<piece>();
-                            piece_ptr->put_json(piece_json);
-                            sets[member.first]->add_piece(piece_ptr);
-                        }
-					}
-				}
+                state = _src["state"].as_string();
+                json jstates = _src["states"];
+                json_parser jp;
+				states.clear();
+                for (int i = 0; i < jstates.size(); ++i) {
+					auto jsi = jstates.get_element(i);
+					std::string st = jsi.as_string();
+                    states.push_back(st);
+                }
 			}
 
 			std::string get_state()
 			{
-				if (state.empty()) {
-					if (sets.size() > 0) {
-						state = sets[0]->state;
-					}
-				}
-				else {
-					for (int i = 0; i < sets.size(); i++) {
-						if (sets[i]->state == state) {
-							int next_index = i;
-							do {
-								next_index = (i + 1) % sets.size();
-							} while (next_index != i && sets[next_index]->state == state);
-							state = sets[next_index]->state;
-							break;
-						}
-					}
-				}
 				return state;
 			}
 
@@ -1372,12 +1298,12 @@ namespace corona
 			door& operator =(const door& _src) = default;
 			door& operator =(door&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
                 feature::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				feature::put_json(_src);
 			}
@@ -1412,16 +1338,17 @@ namespace corona
 			double acceleration_multiplier;
 			double friction_multiplier;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
+				feature::get_json(_dest);
 				_dest.put_member("mechanic", mechanic);
 				_dest.put_member("acceleration_multiplier", acceleration_multiplier);
 				_dest.put_member("friction_multiplier", friction_multiplier);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
-				piece::put_json(_src);
+				feature::put_json(_src);
 				mechanic = _src["mechanic"].as_string();
 				acceleration_multiplier = _src["acceleration_multiplier"].as_double();
 				friction_multiplier = _src["friction_multiplier"].as_double();
@@ -1440,12 +1367,12 @@ namespace corona
 			decoration& operator =(const decoration& _src) = default;
 			decoration& operator =(decoration&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				piece::put_json(_src);
 			}
@@ -1465,13 +1392,13 @@ namespace corona
 
 			bool is_on = true;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				piece::get_json(_dest);
                 _dest.put_member_bool("is_on", is_on);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				piece::put_json(_src);
                 is_on = _src["is_on"].as_bool();
@@ -1497,12 +1424,12 @@ namespace corona
 			spot_light& operator =(const spot_light& _src) = default;
 			spot_light& operator =(spot_light&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				light::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				light::put_json(_src);
 			}
@@ -1521,12 +1448,12 @@ namespace corona
 			globe_light& operator =(const globe_light& _src) = default;
 			globe_light& operator =(globe_light&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				feature::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				feature::put_json(_src);
 			}
@@ -1544,12 +1471,12 @@ namespace corona
 			camera& operator =(const camera& _src) = default;
 			camera& operator =(camera&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				feature::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				feature::put_json(_src);
 			}
@@ -1567,12 +1494,12 @@ namespace corona
 			carryable& operator =(const carryable& _src) = default;
 			carryable& operator =(carryable&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				corona_object::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				corona_object::put_json(_src);
 			}
@@ -1591,12 +1518,12 @@ namespace corona
 			tool& operator =(const tool& _src) = default;
 			tool& operator =(tool&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				carryable::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				carryable::put_json(_src);
 			}
@@ -1615,12 +1542,12 @@ namespace corona
 			consumable& operator =(const consumable& _src) = default;
 			consumable& operator =(consumable&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				carryable::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				carryable::put_json(_src);
 			}
@@ -1642,14 +1569,14 @@ namespace corona
 			std::string shot_type;
 			std::string effect_type;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				piece::get_json(_dest);
 				_dest.put_member("shot_type", shot_type);
 				_dest.put_member("effect_type", effect_type);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				piece::put_json(_src);
 				shot_type = _src["shot_type"].as_string();
@@ -1674,7 +1601,7 @@ namespace corona
 			double shot_muzzle_velocity;
 			double shot_mass;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				carryable::get_json(_dest);
 				_dest.put_member("ammunition_type", ammunition_type);
@@ -1683,7 +1610,7 @@ namespace corona
 				_dest.put_member("shot_mass", shot_mass);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				carryable::put_json(_src);
 				ammunition_type = _src["ammunition_type"].as_string();
@@ -1709,7 +1636,7 @@ namespace corona
 			double capacity;
 			std::string ammunition_type;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				json_parser jp;
 				carryable::get_json(_dest);
@@ -1717,7 +1644,7 @@ namespace corona
                 _dest.put_member("ammunition_type", ammunition_type);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				json_parser jp;
 
@@ -1743,7 +1670,7 @@ namespace corona
 			DirectX::XMVECTOR fire_point;
             std::string magazine_type;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				carryable::get_json(_dest);
 
@@ -1751,7 +1678,7 @@ namespace corona
 				_dest.put_member("fire_point", fire_point);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				json_parser jp;
 				carryable::put_json(_src);
@@ -1778,14 +1705,14 @@ namespace corona
 			std::string spell_type;
             DirectX::XMVECTOR fire_point;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				tool::get_json(_dest);
                 _dest.put_member("spell_type", spell_type);
                 _dest.put_member("fire_point", fire_point);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				tool::put_json(_src);
                 spell_type = _src["spell_type"].as_string();
@@ -1809,7 +1736,7 @@ namespace corona
 			std::string effect_type;
 			double spell_velocity;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				carryable::get_json(_dest);
 				_dest.put_member("effect_type", effect_type);
@@ -1817,7 +1744,7 @@ namespace corona
                 _dest.put_member("spell_type", spell_type);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				carryable::put_json(_src);
 				effect_type = _src["effect_type"].as_string();
@@ -1841,13 +1768,13 @@ namespace corona
 
 			std::string hit_type;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				tool::get_json(_dest);
 				_dest.put_member("hit_type", hit_type);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				tool::put_json(_src);
 				hit_type = _src["hit_type"].as_string();
@@ -1871,7 +1798,7 @@ namespace corona
 			double hit_lifetime;
 
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				piece::get_json(_dest);
 				_dest.put_member("effect_type", effect_type);
@@ -1879,7 +1806,7 @@ namespace corona
                 _dest.put_member("hit_lifetime", hit_lifetime);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				piece::put_json(_src);
 				effect_type = _src["effect_type"].as_string();
@@ -1900,14 +1827,14 @@ namespace corona
 			artifact& operator =(const artifact& _src) = default;
 			artifact& operator =(artifact&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				tool::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
-				tool::put_json(src);
+				tool::put_json(_src);
 			}
 		};
 
@@ -1957,7 +1884,7 @@ namespace corona
 			double walking_velocity;
 			double throwing_velocity;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				piece::get_json(_dest);
 				_dest.put_member_bool("ready", ready);
@@ -1967,7 +1894,7 @@ namespace corona
 				_dest.put_member("throwing_velocity", throwing_velocity);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				piece::put_json(_src);
 				ready = _src["ready"].as_bool();
@@ -2065,14 +1992,14 @@ namespace corona
 			player& operator =(const player& _src) = default;
 			player& operator =(player&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				actor::get_json(_dest);
 			}
 
-			virtual void put_json(game_factory& _gbus, json& _src)
+			virtual void put_json(json& _src) override
 			{
-				actor::put_json(_gbus, _src);
+				actor::put_json(_src);
 			}
 		};
 
@@ -2087,66 +2014,39 @@ namespace corona
 			npc& operator =(const npc& _src) = default;
 			npc& operator =(npc&& _src) = default;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
 				actor::get_json(_dest);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
 				actor::put_json(_src);
 			}
 		};
 
-        class set : public corona_object
+        class map : public corona_object
 		{
 		public:
 
-			set() 
+			map() 
 			{
-				class_name = "set";
+				class_name = "map";
 			}
-			set(const set& _src) = default;
-			set(set&& _src) = default;
-			set& operator =(const set& _src) = default;
-			set& operator =(set&& _src) = default;
+			map(const map& _src) = default;
+			map(map&& _src) = default;
+			map& operator =(const map& _src) = default;
+			map& operator =(map&& _src) = default;
 
 			std::string name;
 			std::string description;
 
-			std::shared_ptr<piece_list> current;
-			std::shared_ptr<piece_list> start;
 
 			std::vector<std::string> tile_strings;
 			DirectX::XMVECTOR tile_size;
             std::map<std::string, piece_code> tile_codes;
 
-			// C++20 view functions - no separate storage needed
-			template<std::derived_from<piece> T>
-			auto get_pieces_of_type() const {
-				return current->pieces
-					| std::views::transform([](const auto& p) {
-							return std::dynamic_pointer_cast<T>(p.second);
-						})
-					| std::views::filter([](const auto& p) { return p != nullptr; });
-			}
-
-			// Convenience accessors for common types
-			auto players() const { return get_pieces_of_type<player>(); }
-			auto npcs() const { return get_pieces_of_type<npc>(); }
-			auto walls() const { return get_pieces_of_type<wall>(); }
-			auto player_spawns() const { return get_pieces_of_type<player_spawn>(); }
-			auto npc_spawns() const { return get_pieces_of_type<npc_spawn>(); }
-			auto lights() const { return get_pieces_of_type<light>(); }
-			auto switches() const { return get_pieces_of_type<switcher>(); }
-			auto lootboxes() const { return get_pieces_of_type<lootbox>(); }
-			auto lootspots() const { return get_pieces_of_type<lootspot>(); }
-			auto doors() const { return get_pieces_of_type<door>(); }
-			auto decorations() const { return get_pieces_of_type<decoration>(); }
-			auto shots() const { return get_pieces_of_type<shot>(); }
-			auto surfaces() const { return get_pieces_of_type<surface>(); }
-
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
                 corona_object::get_json(_dest);
 
@@ -2154,7 +2054,7 @@ namespace corona
                 _dest.put_member("description", description);
 
 				json_parser jp;
-				json ts = jp.create_array(tile_strings);
+				json ts = jp.vector_to_jarray(tile_strings);
 
                 _dest.put_member("tile_strings", ts);
                 _dest.put_member("tile_size", tile_size);
@@ -2166,25 +2066,9 @@ namespace corona
                     jabbreviations.push_back(jabbreviation);
                 }
                 _dest.put_member("tile_codes", jabbreviations);
-
-				json piece_list_array = jp.create_array();
-
-				if (current) {
-					json jcurrent = jp.create_object();
-					current->get_json(jcurrent);
-					piece_list_array.push_back(jcurrent);
-				}
-
-				if (start) {
-					json jstart = jp.create_object();
-					start->get_json(jstart);
-					piece_list_array.push_back(jstart);
-				}
-                _dest.put_member("contents", piece_list_array);
-				
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
                 corona_object::put_json(_src);
 
@@ -2205,84 +2089,9 @@ namespace corona
 					}
 				}
 
-				current = std::make_shared<piece_list>();
-                start = std::make_shared<piece_list>();
-
-                json jcontents = _src["contents"];
-				if (jcontents.array()) {
-					for (int i = 0; i < jcontents.size(); i++) {
-						json j = jcontents.get_element(i);
-						if (j.object()) {
-							auto pl = std::make_shared<piece_list>();
-							pl->put_json(j);
-                            if (pl->state == "start") {
-								start = pl;
-							}
-							else if (pl->state == "current") {
-								current = pl;
-							}
-						}
-					}
-				}
 			}
 
-			virtual void construct(adventure_app_interface& _gbus)
-			{
-                current->pieces.clear();
 
-				if (tile_strings.size() > 0 && tile_codes.size() > 0)
-				{
-                    DirectX::XMVECTOR icurrent = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
-					DirectX::XMVECTOR irow = DirectX::XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
-					DirectX::XMVECTOR icol = DirectX::XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);
-                    DirectX::XMVECTOR tile_position = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
-
-					for (auto& ts : tile_strings) {
-						auto row = split(ts, ' ');
-						for (auto pa : row) 
-						{
-							if (tile_codes.find(pa) != tile_codes.end()) {
-								auto& pc = tile_codes[pa];
-								auto p = _gbus.create_piece_of_type(pc.piece_type);
-								if (p) {
-									p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
-									p->size = tile_size;
-                                    auto pn = std::dynamic_pointer_cast<piece>(p);
-                                    current->pieces.insert_or_assign(pn->to_reference(), pn);
-								}
-							}
-                            else 
-							{
-								auto p = _gbus.create_piece_of_type(pa);
-								if (p) {
-									p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
-									p->size = tile_size;
-									auto pn = std::dynamic_pointer_cast<piece>(p);
-									current->pieces.insert_or_assign(pn->to_reference(), pn);
-								}
-							}
-							icurrent = DirectX::XMVectorAdd(icurrent, icol);							
-						}
-                        DirectX::XMVectorSetX(icurrent, 0.0f);
-						icurrent = DirectX::XMVectorAdd(icurrent, irow);
-					}
-				}
-
-                for (auto [k,p] : start->pieces) {
-					auto np = p->copy(corona_instance::local);
-                    auto np_cast = std::dynamic_pointer_cast<piece>(np);
-					current->pieces.insert_or_assign(np_cast->to_reference(), np_cast);
-				}
-			}
-
-            void set_time(double _elapsed)
-			{
-				if (current) {
-					for (auto [k, p] : current->pieces) {
-						p->set_time(_elapsed);
-					}
-				}
-			}
 		};
 
 		enum class game_state
@@ -2325,41 +2134,6 @@ namespace corona
 			}
 		};
 
-		class game : public corona_object
-		{
-		public:
-			std::string name;
-			std::string description;
-			std::shared_ptr<set> stage;
-			std::vector<std::shared_ptr<adventure_app_interface>> games;
-
-			game() {
-				class_name = "game";
-			}
-			game(const game& _src) = default;
-			game(game&& _src) = default;
-			game& operator =(const game& _src) = default;
-			game& operator =(game&& _src) = default;
-
-			virtual void get_json(json& _dest)
-			{
-				_dest.put_member("name", name);
-				_dest.put_member("description", description);
-				json_parser jp;
-				json jmap = jp.create_object();
-				stage->get_json(jmap);
-				_dest.put_member("stage", jmap);
-			}
-
-			virtual void put_json(game_factory& _factory, json& _src)
-			{
-				name = _src["name"].as_string();
-				description = _src["description"].as_string();
-				json jmap = _src["stage"];
-				stage->put_json(_factory, jmap);
-			}
-		};
-
 		class adventure_base : public job, public corona_object
 		{
 
@@ -2392,6 +2166,34 @@ namespace corona
 
 			virtual void set_time(double _elapsed) = 0;
 
+			std::vector<std::shared_ptr<piece>> pieces;
+
+			// C++20 view functions - no separate storage needed
+			template<std::derived_from<piece> T>
+			auto get_pieces_of_type() const {
+				return pieces
+					| std::views::transform([](const auto& p) {
+						return std::dynamic_pointer_cast<T>(p);
+						})
+					| std::views::filter([](const auto& p) { return p != nullptr; });
+			}
+
+			// Convenience accessors for common types
+			auto players() const { return get_pieces_of_type<player>(); }
+			auto npcs() const { return get_pieces_of_type<npc>(); }
+			auto walls() const { return get_pieces_of_type<wall>(); }
+			auto player_spawns() const { return get_pieces_of_type<player_spawn>(); }
+			auto npc_spawns() const { return get_pieces_of_type<npc_spawn>(); }
+			auto lights() const { return get_pieces_of_type<light>(); }
+			auto switches() const { return get_pieces_of_type<switcher>(); }
+			auto lootboxes() const { return get_pieces_of_type<lootbox>(); }
+			auto lootspots() const { return get_pieces_of_type<lootspot>(); }
+			auto doors() const { return get_pieces_of_type<door>(); }
+			auto decorations() const { return get_pieces_of_type<decoration>(); }
+			auto shots() const { return get_pieces_of_type<shot>(); }
+			auto surfaces() const { return get_pieces_of_type<surface>(); }
+
+
 			virtual std::shared_ptr<corona_object_interface> get_piece(object_reference& _reference, bool include_children) = 0;
 
 			player_input to_player_input(XINPUT_STATE _input_state)
@@ -2409,14 +2211,22 @@ namespace corona
                 return player_input::input_gamepad3;
 			}
 
+			virtual void get_json(json& _dest) const override
+			{
+				actor::get_json(_dest);
+			}
 
-			virtual void create_stage() = 0;
+			virtual void put_json(json& _src) override
+			{
+				actor::put_json(_src);
+			}
+
+			virtual void create_map() = 0;
 			virtual void create_assets(direct2dContext& _src) = 0;
 			virtual	void draw(direct2dContext& _src) = 0;
 
-
-
 		};
+
 
 		class top_down_adventure : public adventure_base
 		{
@@ -2459,7 +2269,7 @@ namespace corona
 			virtual void set_paused() override;
 			virtual void set_complete() override;
 			virtual void set_exit() override;
-			virtual void get_json(json& _dest) override;
+			virtual void get_json(json& _dest) const override;
 			virtual void put_json(json& _src) override;
 			virtual job* get_next_job() override;
 
@@ -2489,7 +2299,6 @@ namespace corona
 			std::string				description;
 			timer					frame_timer;
 			lockable				set_locker;
-			std::shared_ptr<set>	stage;
 			game_state				state;
 
 			void check_all_ready();
@@ -2518,6 +2327,91 @@ namespace corona
 
 		};
 
+		class game : public corona_object
+		{
+		public:
+			std::string name;
+			std::string description;
+			std::shared_ptr<map> pmap;
+			std::vector<std::shared_ptr<adventure_base>> games;
+
+			game() {
+				class_name = "game";
+			}
+			game(const game& _src) = default;
+			game(game&& _src) = default;
+			game& operator =(const game& _src) = default;
+			game& operator =(game&& _src) = default;
+
+			virtual void get_json(json& _dest)
+			{
+				_dest.put_member("name", name);
+				_dest.put_member("description", description);
+				json_parser jp;
+				json jmap = jp.create_object();
+				pmap->get_json(jmap);
+				_dest.put_member("map", jmap);
+			}
+
+			virtual void put_json(json& _src)
+			{
+				name = _src["name"].as_string();
+				description = _src["description"].as_string();
+				json jmap = _src["map"];
+				pmap = std::make_shared<map>();
+				pmap->put_json(jmap);
+			}
+
+			virtual void new_topdown_adventure(adventure_app_interface& _gbus)
+			{
+				pieces.clear();
+
+				if (tile_strings.size() > 0 && tile_codes.size() > 0)
+				{
+					DirectX::XMVECTOR icurrent = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
+					DirectX::XMVECTOR irow = DirectX::XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+					DirectX::XMVECTOR icol = DirectX::XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);
+					DirectX::XMVECTOR tile_position = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
+
+					for (auto& ts : tile_strings) {
+						auto row = split(ts, ' ');
+						for (auto pa : row)
+						{
+							if (tile_codes.find(pa) != tile_codes.end()) {
+								auto& pc = tile_codes[pa];
+								auto p = _gbus.create_piece_of_type(pc.piece_type);
+								if (p) {
+									p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
+									p->size = tile_size;
+									auto pn = std::dynamic_pointer_cast<piece>(p);
+									current->pieces.insert_or_assign(pn->to_reference(), pn);
+								}
+							}
+							else
+							{
+								auto p = _gbus.create_piece_of_type(pa);
+								if (p) {
+									p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
+									p->size = tile_size;
+									auto pn = std::dynamic_pointer_cast<piece>(p);
+									current->pieces.insert_or_assign(pn->to_reference(), pn);
+								}
+							}
+							icurrent = DirectX::XMVectorAdd(icurrent, icol);
+						}
+						DirectX::XMVectorSetX(icurrent, 0.0f);
+						icurrent = DirectX::XMVectorAdd(icurrent, irow);
+					}
+				}
+
+				for (auto [k, p] : start->pieces) {
+					auto np = p->copy(corona_instance::local);
+					auto np_cast = std::dynamic_pointer_cast<piece>(np);
+					current->pieces.insert_or_assign(np_cast->to_reference(), np_cast);
+				}
+			}
+
+		};
 
         class engine : public engine_interface
 		{
@@ -2540,11 +2434,6 @@ namespace corona
 			virtual ~engine()
 			{
 
-			}
-
-			virtual std::shared_ptr<game_factory> get_factory() const
-			{
-				return factory;
 			}
 
 			std::shared_ptr<adventure_interface> new_adventure(json _world_key)
@@ -2574,7 +2463,7 @@ namespace corona
 				if (ccr.success) {
 					json new_session = ccr.data;
 					std::shared_ptr<top_down_adventure> session = std::make_shared<top_down_adventure>(bus, new_session);
-					session->create_stage();
+					session->create_map();
 					adventures.push_back(session);
 					return session;
 				}
@@ -3176,7 +3065,7 @@ namespace corona
 			}
 		}
 
-		void top_down_adventure::get_json(json& _dest)
+		void top_down_adventure::get_json(json& _dest) const
 		{
 			json_parser jp;
 			_dest.put_member("name", name);

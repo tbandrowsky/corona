@@ -4741,7 +4741,7 @@ namespace corona
 			return new_object;
 		}
 
-		int size() 
+		int size() const
 		{
 			if (object_impl())
 				return object_impl()->members.size();
