@@ -82,10 +82,6 @@ namespace corona
 
 		crypto crypter;
 
-        const std::string auth_general = "auth-general"; // this is the general user, which is used for general operations
-        const std::string auth_system = "auth-system"; // this is the system user, which is used for system operations
-		const std::string auth_self = "auth-self"; // this is the self user, which is used for the case when a user wants his own record
-
 		std::string data_path;
 		std::string config_path;
 
@@ -122,6 +118,9 @@ namespace corona
 		std::map<std::string, fn_create_object> object_factory;
 
 	public:
+		const std::string auth_general = "auth-general"; // this is the general user, which is used for general operations
+		const std::string auth_system = "auth-system"; // this is the system user, which is used for system operations
+		const std::string auth_self = "auth-self"; // this is the self user, which is used for the case when a user wants his own record
 
 		void register_constructor(std::string _class_name, fn_create_object _constructor)
 		{
@@ -2288,6 +2287,18 @@ private:
 			return is_ok;
 		}
 
+		virtual bool check_token(std::string _token, std::string& _user_name) override
+		{
+			json result = check_token(_token, { auth_general } );
+			bool is_ok = not result.empty();
+
+			if (is_ok) {
+				_user_name = result[user_name_field].as_string();
+			}
+
+			return is_ok;
+		}
+
 		virtual json get_openapi_schema(std::string user_name) override
 		{
 			json schema;
@@ -2325,6 +2336,26 @@ private:
 			}
 
 			return schema;
+		}
+
+		json select_object(std::string _user_name, json _key, bool _children)
+		{
+			json_parser jp;
+			json obj = jp.create_array();
+
+			_key.set_natural_order();
+
+			std::string class_name = _key[class_name_field].as_string();
+
+			read_class_sp classd = read_lock_class(class_name);
+			if (not classd)
+				return obj;
+
+			auto perm = get_class_permission(_user_name, class_name);
+
+			obj = classd->get_objects(this, _key, _children, perm);
+
+			return obj;
 		}
 
 		protected:
@@ -7075,6 +7106,86 @@ grant_type=authorization_code
 			}
 
 			response = create_response(_user_name, auth_general, true, "completed", object_list, errors, method_timer.get_elapsed_seconds());
+
+			return response;
+		}
+
+		virtual json query_class(json _query_class_request) override
+		{
+			timer method_timer;
+			json_parser jp;
+			json response;
+
+			date_time start_time = date_time::now();
+			timer tx;
+			validation_error_collection errors;
+			std::string user_name;
+			std::string user_auth;
+			std::string pc_msg = "query_class";
+			std::string pc_name = "query_class";
+			std::string pc_start = pc_msg + " start";
+			std::string pc_stop = pc_msg + " stop";
+			std::string pc_failed = pc_msg + " failed";
+
+			bool include_children = _query_class_request["include_children"].as_bool();
+
+			if (not check_message(_query_class_request, { auth_general }, user_name, user_auth))
+			{
+				response = create_response(_query_class_request, false, "query_class denied", jp.create_object(), errors, method_timer.get_elapsed_seconds());
+				system_monitoring_interface::active_mon->log_function_stop("pc_name", pc_failed, tx.get_elapsed_seconds(), 1, __FILE__, __LINE__);
+
+				return response;
+			}
+
+			json query_filter = _query_class_request["filter"];
+
+			json base_class_name = _query_class_request[class_name_field];
+			if (base_class_name.empty()) {
+				response = create_response(user_name, auth_general, false, "class_name not specified", query_filter, errors, method_timer.get_elapsed_seconds());
+				return response;
+			}
+
+			auto permission = get_class_permission(user_name, base_class_name.as_string());
+			if (permission.get_grant == class_grants::grant_none)
+			{
+				response = create_response(user_name, auth_general, false, "query_class denied", query_filter, errors, method_timer.get_elapsed_seconds());
+				return response;
+			}
+
+			auto class_def = read_lock_class(base_class_name.as_string());
+
+			json object_list = jp.create_array();
+			if (not class_def) {
+				response = create_response(user_name, auth_general, false, "class not found", query_filter, errors, method_timer.get_elapsed_seconds());
+				return response;
+			}
+
+			auto class_descendants = get_class_descendants(base_class_name.as_string());
+			for (auto class_pair : class_descendants)
+			{
+				read_class_sp classd = read_lock_class(class_pair);
+				if (classd) {
+					json objects = classd->get_objects(this, query_filter, include_children, permission);
+
+					if (objects.array()) {
+						for (auto obj : objects) {
+							if (permission.get_grant & class_grants::grant_any) {
+								object_list.push_back(obj);
+							}
+							else if ((permission.get_grant & class_grants::grant_own) && obj["created_by"].as_string() == permission.user_name) {
+
+								object_list.push_back(obj);
+							}
+							else if ((permission.get_grant & class_grants::grant_team) && obj["current_team"].as_string() == permission.team_name) {
+
+								object_list.push_back(obj);
+							}
+						}
+					}
+				}
+			}
+
+			response = create_response(user_name, auth_general, true, "completed", object_list, errors, method_timer.get_elapsed_seconds());
 
 			return response;
 		}

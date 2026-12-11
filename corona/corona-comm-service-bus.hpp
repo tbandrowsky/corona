@@ -28,11 +28,8 @@ namespace corona
 
 	public:
 
-		corona_client client; // for remote clients
-
 		std::shared_ptr<corona_database>	local_db;
 		std::shared_ptr<application>		app;
-		std::shared_ptr<corona_simulation_interface> simulation;
 
 		std::string database_schema_filename;
 		int database_threads;
@@ -513,7 +510,7 @@ namespace corona
 			json_parser jp;
 			json body = jp.parse_object(R"(
 {
-	"Name":"Revolution Service",
+	"Name":"Corona Database Service",
 	"Version":"1.0"
 }
 )");

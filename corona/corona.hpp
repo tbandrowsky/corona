@@ -303,6 +303,7 @@ namespace corona {
 // hosted by the app bus, and ultimately the service bus
 #include "corona-gaming-2d.hpp"
 
+#include "corona-simulation.hpp"
 
 // these are all the controls that can be on a presentation
 #include "corona-presentation-controls-base.hpp"

@@ -99,6 +99,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-read_all_string.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-rectangle_box.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-sendgrid-client.hpp" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)corona-simulation.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-skip_list.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-sorted_index.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)corona-sql.hpp" />

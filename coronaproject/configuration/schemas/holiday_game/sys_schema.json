@@ -110,17 +110,6 @@
       }
     },
     {
-      "class_name": "frame_joint",
-      "base_class_name": "game_base",
-      "class_description": "a gaming piece",
-      "parents": [ "frame" ],
-      "full_text": [ "name" ],
-      "fields": {
-        "attach_frame": "string",
-        "attach_point": "vector"
-      }
-    },
-    {
       "class_name": "frame",
       "base_class_name": "game_base",
       "class_description": "a gaming piece",
@@ -131,8 +120,7 @@
         "position": "vector",
         "rotation": "double",
         "pivot": "vector",
-        "view_box": "rectangle",
-        "joints": [ "frame_joint" ]
+        "view_box": "rectangle"
       }
     },
     {
@@ -160,9 +148,10 @@
       "class_description": "a type of gaming piece",
       "full_text": [ "name", "description", "piece_class_name", "inventory" ],
       "fields": {
+        "piece_code": "string",
+        "piece_class_name": "string",
         "name": "string",
         "description": "string",
-        "piece_class_name": "string",
         "animations": [ "animation" ],
         "mass": "double",
         "health": "double",
@@ -178,6 +167,9 @@
       "indexes": {
         "piece_type_index": {
           "index_keys": [ "name" ]
+        },
+        "piece_type_code_index": {
+          "index_keys": [ "piece_code" ]
         }
       }
     },
@@ -522,21 +514,6 @@
       }
     },
     {
-      "class_name": "piece_code",
-      "base_class_name": "sys_object",
-      "class_description": "a short string that means a piece",
-      "parents": [ "map" ],
-      "fields": {
-        "piece_code": "string",
-        "piece_type": "string"
-      },
-      "indexes": {
-        "idx_piece_code_type": {
-          "index_keys": [ "piece_type" ]
-        }
-      }
-    },
-    {
       "class_name": "game",
       "base_class_name": "game_base",
       "class_description": "playing a game with a map",
@@ -546,11 +523,6 @@
         "name": {
           "field_type": "string",
           "label": "Name",
-          "max_length": 100
-        },
-        "team_name": {
-          "field_type": "string",
-          "label": "Team Name",
           "max_length": 100
         },
         "description": {
@@ -578,16 +550,7 @@
         "contents": "[ piece ]",
         "tile_strings": [ "string" ],
         "tile_size": "vector",
-        "tile_codes": [ "piece_code" ],
         "games": "[ game ]"
-      }
-    },
-    {
-      "class_name": "essay",
-      "base_class_name": "activity",
-      "class_description": "An essay in the system",
-      "fields": {
-        "text": "string"
       }
     }
   ],
@@ -767,8 +730,6 @@
     "card_fields": [ "name", "description", "class_name" ],
     "classes": {
       "game": "default",
-      "essay": "default",
-      "activity": "default",
       "piece": "default",
       "piece_type": "default",
       "function_scheduler": "default",
@@ -1935,18 +1896,6 @@
             "new_objects": [ "animation" ],
             "result_text": "Found {count} animations",
             "edit_text": "Editing animation",
-            "result_text_control": "search_prompt_text",
-            "edit_text_control": "edit_prompt_text",
-            "commands_control": "new_object_commands"
-          },
-          {
-            "title": "Essays",
-            "classes": [
-              "essay"
-            ],
-            "new_objects": [ "essay" ],
-            "result_text": "Found {count} essays",
-            "edit_text": "Editing essay",
             "result_text_control": "search_prompt_text",
             "edit_text_control": "edit_prompt_text",
             "commands_control": "new_object_commands"

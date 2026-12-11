@@ -121,13 +121,6 @@ namespace corona {
 		class_interface* create_class(std::string _class_name);
 	};
 
-	class corona_simulation_interface
-	{
-	public:
-
-		virtual void on_frame(json& _commands) = 0;
-	};
-
 
 	class corona_database_interface
 	{
@@ -174,6 +167,7 @@ namespace corona {
 		virtual std::vector<std::string> get_class_descendants(const std::string& _class_name) = 0;
 
 		virtual json query_class(std::string _user_name, json query_details) = 0;
+		virtual json query_class(json _query_class_request) = 0;
 		virtual void scrub_object(json& object_to_scrub) = 0;
 		virtual json create_user(json create_user_request, bool _trusted_user, bool _system_user) = 0;
 		virtual json login_user(json _login_request) = 0;
@@ -210,6 +204,7 @@ namespace corona {
 		virtual write_class_sp write_lock_class(const std::string& _class_name) = 0;
 		virtual json save_class(class_interface* _class_to_save) = 0;
 		virtual bool check_message(json& _message, std::vector<std::string> _authorizations, std::string& _user_name, std::string& _token_authority) = 0;
+		virtual bool check_token(std::string _token, std::string& _user_name) = 0;
 		virtual json get_openapi_schema(std::string _user_name) = 0;
 
 

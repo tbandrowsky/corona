@@ -11,33 +11,6 @@ namespace corona
 	namespace gaming
 	{
 
-		class piece_code : public corona_object
-		{
-		public:
-			std::string piece_code;
-            std::string piece_class;
-			std::string piece_type;
-
-			virtual void get_json(json& _dest) const override
-			{
-				json_parser jp;
-
-				corona_object::get_json(_dest);
-				_dest.put_member("piece_code", piece_code);
-				_dest.put_member("piece_class", piece_class);
-				_dest.put_member("piece_type", piece_type);
-			}
-
-			virtual void put_json(json& _src) override
-			{
-				corona_object::put_json(_src);
-                piece_code = _src["piece_code"].as_string();
-                piece_class = _src["piece_class"].as_string();
-                piece_type = _src["piece_type"].as_string();
-			}
-
-		};
-
 		struct collision_result
 		{
 			double				time_of_collision;
@@ -750,6 +723,7 @@ namespace corona
 
 			std::string name;
 			std::string description;
+			std::string piece_code;
 			std::string piece_class_name;
 			std::vector<std::shared_ptr<animation>> animations;
 			double		mass = 1.0;
@@ -769,6 +743,7 @@ namespace corona
 				_dest.put_member("name", name);
 				_dest.put_member("description", description);
 				_dest.put_member("piece_class_name", piece_class_name);
+				_dest.put_member("piece_code", piece_code);
 
 				json j = jp.create_array();
 				for (auto& s : animations) {
@@ -819,6 +794,7 @@ namespace corona
                 full_health = _src["full_health"].as_double();
                 state = _src["state"].as_string();
                 defaults = _src["defaults"].as_object();
+                piece_code = _src["piece_code"].as_string();
 
 				if (fabs(mass) < 0.0001) {
 					mass = 1.0;
@@ -2059,75 +2035,6 @@ namespace corona
 			}
 		};
 
-        class map : public corona_object
-		{
-		public:
-
-			map() 
-			{
-				class_name = "map";
-			}
-			map(const map& _src) = default;
-			map(map&& _src) = default;
-			map& operator =(const map& _src) = default;
-			map& operator =(map&& _src) = default;
-
-			std::string name;
-			std::string description;
-
-
-			std::vector<std::string> tile_strings;
-			DirectX::XMVECTOR tile_size;
-            std::map<std::string, piece_code> tile_codes;
-
-			virtual void get_json(json& _dest) const override
-			{
-                corona_object::get_json(_dest);
-
-				_dest.put_member("name", name);
-                _dest.put_member("description", description);
-
-				json_parser jp;
-				json ts = jp.vector_to_jarray(tile_strings);
-
-                _dest.put_member("tile_strings", ts);
-                _dest.put_member("tile_size", tile_size);
-
-                json jabbreviations = jp.create_array();
-                for (const auto& [key, value] : tile_codes) {
-                    json jabbreviation = jp.create_object();
-                    value.get_json(jabbreviation);
-                    jabbreviations.push_back(jabbreviation);
-                }
-                _dest.put_member("tile_codes", jabbreviations);
-			}
-
-			virtual void put_json(json& _src) override
-			{
-                corona_object::put_json(_src);
-
-				name = _src["name"].as_string();
-                description = _src["description"].as_string();
-
-                tile_strings = _src["tile_strings"].to_string_array();
-                tile_size = _src["tile_size"].as_vector();
-                tile_codes.clear();
-
-				auto jtile_codes = _src["tile_codes"].as_array();
-				for (int i = 0; i < jtile_codes.size(); i++) {
-					piece_code tc;
-					json j = jtile_codes.get_element(i);
-					if (j.object()) {
-						tc.put_json(j);
-						tile_codes[tc.piece_code] = tc;
-					}
-				}
-
-			}
-
-
-		};
-
 		enum class game_state
 		{
 			lobby,
@@ -2168,20 +2075,23 @@ namespace corona
 			}
 		};
 
-		class adventure_base : public job, public corona_object
+		class game : public job, public corona_object
 		{
 
 		public:
 
-			adventure_base(corona_database * _db, json& _src) : corona_object(_db)
+			game(corona_database * _db, json& _src) : corona_object(_db)
 			{
-				class_name = "adventure";
+				class_name = "game";
 			}
-
-			adventure_base(const adventure_base& _src) = default;
-			adventure_base(adventure_base&& _src) = default;
-			adventure_base& operator =(const adventure_base& _src) = default;
-			adventure_base& operator =(adventure_base&& _src) = default;
+			game(corona_database* _db) : corona_object(_db)
+			{
+				class_name = "game";
+			}
+			game(const game& _src) = default;
+			game(game&& _src) = default;
+			game& operator =(const game& _src) = default;
+			game& operator =(game&& _src) = default;
 
 			virtual void handle_keydown(key_down_event evt) = 0;
 			virtual void handle_gamepad_button_up(gamepad_button_up_event gpbd) = 0;
@@ -2265,17 +2175,16 @@ namespace corona
 		};
 
 
-		class top_down_adventure : public adventure_base
+		class top_down_adventure : public game
 		{
 
 		public:
 
-			top_down_adventure(corona_database* _db, json& _src) : adventure_base(_db, _src)
+			top_down_adventure(corona_database* _db, json& _src) : game(_db, _src)
 			{
 				class_name = "top_down_adventure";
 				instance = corona_instance::local;
 				put_json(_src);
-				pieces.clear();
 				init();
 			}
 
@@ -2351,7 +2260,7 @@ namespace corona
 
 			// This has to be const because we want the assertion that this doesn't modify the map or the pieces,
 			// and only finds their state
-			collision_event model_piece(std::shared_ptr<map> _map, piece_collection_iterator _current, double _elapsed_secs) const;
+			collision_event model_piece(double _elapsed_secs) const;
 			collision_event find_closest_collision(double delta) const;
 
 			virtual void run_active(double delta, double elapsed);
@@ -2366,106 +2275,54 @@ namespace corona
 			std::shared_ptr<top_down_adventure> p = std::make_shared<top_down_adventure>(db, this);
 			json_parser jp;
 
-			if (pmap->tile_strings.size() > 0 && pmap->tile_codes.size() > 0)
-			{
-				DirectX::XMVECTOR icurrent = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
-				DirectX::XMVECTOR irow = DirectX::XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
-				DirectX::XMVECTOR icol = DirectX::XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);
-				DirectX::XMVECTOR tile_position = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
-
-				for (auto& ts : pmap->tile_strings) {
-					auto row = split(ts, ' ');
-					for (auto pa : row)
-					{
-						if (pmap->tile_codes.find(pa) != pmap->tile_codes.end()) {
-							auto& pc = pmap->tile_codes[pa];
-
-							json jpiece = jp.create_object();
-
-							json piece_type_key = jp.create_object();
-							piece_type_key.put_member("piece_type", pc.piece_type);
-
-							db->get_object(piece_type_key);
-
-							if (p) {
-								p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
-								p->size = tile_size;
-								auto pn = std::dynamic_pointer_cast<piece>(p);
-								current->pieces.insert_or_assign(pn->to_reference(), pn);
-							}
-						}
-						else
-						{
-							auto p = _gbus.create_piece_of_type(pa);
-							if (p) {
-								p->position = DirectX::XMVectorMultiply(icurrent, tile_size);
-								p->size = tile_size;
-								auto pn = std::dynamic_pointer_cast<piece>(p);
-								current->pieces.insert_or_assign(pn->to_reference(), pn);
-							}
-						}
-						icurrent = DirectX::XMVectorAdd(icurrent, icol);
-					}
-					DirectX::XMVectorSetX(icurrent, 0.0f);
-					icurrent = DirectX::XMVectorAdd(icurrent, irow);
-				}
-			}
-
 
 		};
 
-		class game : public corona_object
+		class map : public corona_object
 		{
 		public:
+
+			map()
+			{
+				class_name = "map";
+			}
+			map(const map& _src) = default;
+			map(map&& _src) = default;
+			map& operator =(const map& _src) = default;
+			map& operator =(map&& _src) = default;
+
 			std::string name;
 			std::string description;
-			std::shared_ptr<map> pmap;
-			std::vector<std::shared_ptr<adventure_base>> games;
 
-			game() {
-				class_name = "game";
-			}
-			game(const game& _src) = default;
-			game(game&& _src) = default;
-			game& operator =(const game& _src) = default;
-			game& operator =(game&& _src) = default;
+			std::vector<std::string> tile_strings;
+			DirectX::XMVECTOR tile_size;
 
-			virtual void get_json(json& _dest)
+			virtual void get_json(json& _dest) const override
 			{
+				corona_object::get_json(_dest);
+
 				_dest.put_member("name", name);
 				_dest.put_member("description", description);
+
 				json_parser jp;
-				json jmap = jp.create_object();
-				pmap->get_json(jmap);
-				_dest.put_member("map", jmap);
+				json ts = jp.vector_to_jarray(tile_strings);
+
+				_dest.put_member("tile_strings", ts);
+				_dest.put_member("tile_size", tile_size);
 			}
 
-			virtual void put_json(json& _src)
+			virtual void put_json(json& _src) override
 			{
+				corona_object::put_json(_src);
+
 				name = _src["name"].as_string();
 				description = _src["description"].as_string();
-				json jmap = _src["map"];
-				pmap = std::make_shared<map>();
-				pmap->put_json(jmap);
-			}
 
-			std::shared_ptr<top_down_adventure> new_adventure()
-			{
-
-
-				return p;
+				tile_strings = _src["tile_strings"].to_string_array();
+				tile_size = _src["tile_size"].as_vector();
 			}
 
 		};
-
-		/// gets called when a piece is used by a player.  default impl does nothing, and use is like a blah verb.
-		/// </summary>
-		/// <param name="_game"></param>
-		/// <param name="_user"></param>
-		void piece::use(adventure_app_interface* _game, piece* _user)
-		{
-
-		}
 
 		void actor::select_next()
 		{
@@ -2779,7 +2636,7 @@ namespace corona
 
 		// This has to be const because we want the assertion that this doesn't modify the map or the pieces,
 		// and only finds their state
-		collision_event top_down_adventure::model_piece(std::shared_ptr<set> _map, piece_collection_iterator _current, double _elapsed_secs) const
+		collision_event top_down_adventure::model_piece(double _elapsed_secs) const
 		{
 			using namespace DirectX;
 

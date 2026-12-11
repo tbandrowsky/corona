@@ -192,43 +192,38 @@ namespace corona
 		virtual void put_json(json& _src) = 0;
 	};
 
+	class object_summary {
+	public:
+		object_reference reference;
+		std::string		 name;
+		std::string		 description;
 
+        virtual void get_json(json& _dest) const
+        {
+            std::string temp = reference;
+            _dest.put_member("reference", temp);
+            _dest.put_member("name", name);
+            _dest.put_member("description", description);
+        }
 
-	namespace game 
+        virtual void put_json(json& _src)
+        {
+            std::string temp = _src["reference"].as_string();
+            reference = temp;
+            name = _src["name"].as_string();
+            description = _src["description"].as_string();
+        }
+	};
+
+	class simulator_base
 	{
-
-		class adventure_interface
-		{
-		public:
-
-			virtual std::shared_ptr<corona_object_interface> get_piece(object_reference& _reference, bool include_children) = 0;
-			virtual void set_lobby() = 0;
-			virtual void set_active() = 0;
-			virtual void set_paused() = 0;
-			virtual void set_complete() = 0;
-			virtual void set_exit() = 0;
-			virtual void get_json(json& _dest) = 0;
-			virtual void put_json(json& _src) = 0;
-			virtual job* get_next_job() = 0;
-		};
-
-		class engine_interface
-		{
-		public:
-
-			virtual std::shared_ptr<adventure_interface> new_adventure(json _game_key) = 0;
-			virtual std::shared_ptr<adventure_interface> load_adventure(json _session_key) = 0;
-			virtual void save_adventure(std::shared_ptr<adventure_interface> _session) = 0;
-			virtual void close_adventure(std::shared_ptr<adventure_interface> _session) = 0;
-		};
-
-		class engine_factory
-		{
-			public:
-
-            static std::shared_ptr<engine_interface> create_engine(system_monitoring_interface* _bus);
-		};
-
+	public:
+		virtual std::vector<object_summary> get_simulations(std::string _token) = 0;
+		virtual std::vector<object_summary> get_maps(std::string _token) = 0;
+		virtual object_summary create_simulation(std::string _token, object_summary& _map, std::vector<std::string> _invitees) = 0;
+		virtual object_summary run_simulation(std::string _token, object_summary& _map) = 0;
+		virtual object_summary join_simulation(std::string _token, object_summary& _map) = 0;
+		virtual json send_message(std::string _token, object_summary& _map, json _message) = 0;
 	};
 
 }
