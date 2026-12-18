@@ -189,7 +189,6 @@
         "size": "vector",
         "velocity": "vector",
         "facing": "vector",
-        "owner": "->piece",
         "workflow": {
           "field_type": "workflow",
           "item_class": "piece_type"
@@ -538,6 +537,14 @@
           "max_length": 20,
           "enumeration": [ "lobby", "active", "paused", "complete", "exit" ]
         }
+      }
+    },
+    {
+      "class_name": "top_down_adventure",
+      "base_class_name": "game",
+      "class_description": "playing a game with a map",
+      "fields": {
+
       }
     },
     {

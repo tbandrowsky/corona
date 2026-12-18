@@ -1866,6 +1866,39 @@ private:
 			return result;
 		}
 
+		virtual json use_item_chest_impl(json data, std::string user_name, std::string user_auth, validation_error_collection& _errors)
+		{
+			json_parser jp;
+			json result = jp.create_object();
+			if (data.object())
+			{
+				std::string target_class_name = data[class_name_field].as_string();
+				int64_t target_object_id = data[object_id_field].as_int64_t();
+				std::string chest_name = data[chest_name_field].as_string();
+				double use_qty = data["quantity"].as_double();
+				auto edit_class = read_lock_class(target_class_name);
+
+				if (edit_class) {
+					auto permissions = get_class_permission(user_name, target_class_name);
+					json key = data.extract({ class_name_field, object_id_field });
+					json obj = edit_class->get_single_object(this, key, true, permissions);
+
+					auto chest = edit_class->get_chest(obj, chest_name);
+					chest->use(use_qty);
+					json new_chest = jp.create_object();
+					chest->put_json(new_chest);
+					obj.put_member(chest_name, new_chest);
+					json child_objects = jp.create_array();
+					json objects = jp.create_array();
+					objects.push_back(obj);
+					int64_t success_objects = 0;
+					int64_t fail_objects = 0;
+					result = edit_class->put_objects(this, child_objects, obj, permissions, _errors, success_objects, fail_objects);
+				}
+			}
+			return result;
+		}
+
 		virtual json remove_item_chest_impl(json data, std::string user_name, std::string user_auth, validation_error_collection& _errors)
 		{
 			json_parser jp;
@@ -1926,6 +1959,105 @@ private:
 
 			return result;
 		}
+
+		json workflow_worker(json request, std::function<json(json, std::shared_ptr<workflow_field>&)> _workflow_function)
+		{
+			json_parser jp;
+			json result = jp.create_object();
+			json data = request["data"];
+            std::string token = request["token"].as_string();
+			std::string user_name;
+
+            if (check_token(token, user_name)) {
+                validation_error_collection errors;
+
+				if (data.object())
+				{
+					std::string target_class_name = data[class_name_field].as_string();
+					int64_t target_object_id = data[object_id_field].as_int64_t();
+					std::string workflow_name = data[workflow_name_field].as_string();
+					json item_data = data["item_data"];
+					auto edit_class = read_lock_class(target_class_name);
+
+					if (edit_class) {
+						auto permissions = get_class_permission(user_name, target_class_name);
+						json key = data.extract({ class_name_field, object_id_field });
+						json obj = edit_class->get_single_object(this, key, true, permissions);
+                        if (obj.object()) {
+                            auto workflow = edit_class->get_workflow(obj, workflow_name);
+                            if (workflow) {
+                                result = _workflow_function(data, workflow);
+                                if (result[success_field].as_bool()) {
+                                    json save_request = create_request(user_name, auth_general, data);
+									json result = put_object(save_request);
+                                }
+                            }
+                        }
+					}
+				}
+            }
+		}
+
+		virtual json workflow_clear_selection_impl(json _workflow_clear_selection_request) 
+		{
+			;
+		}
+
+		virtual json workflow_select_impl(json _workflow_select_request)
+		{
+			;
+		}
+
+		virtual json workflow_select_next_impl(json _workflow_select_next_request) 
+		{
+			;
+		}
+
+		virtual json workflow_select_previous_impl(json _workflow_select_previous_request) 
+		{
+			;
+		}
+
+		virtual json workflow_extend_selection_impl(json _workflow_extend_selection_request) 
+		{
+			;
+		}
+
+		virtual json workflow_deselect_impl(json _workflow_deselect_request)	
+		{
+			;
+		}
+
+		virtual json workflow_is_selected_impl(json _workflow_is_selected_request) 
+		{
+			;
+		}
+
+		virtual json workflow_add_impl(json _workflow_add_request) 
+		{
+			;
+		}
+
+		virtual json workflow_remove_impl(json _workflow_remove_request)	
+		{
+			;
+		}
+
+		virtual json workflow_move(json _workflow_move_request) 
+		{
+			;
+		}
+
+		virtual json workflow_get_matched_rules(json _workflow_get_matched_rules_request) 
+		{
+			;
+		}
+
+		virtual json workflow_apply_rule(json _workflow_apply_rule_request) 
+		{
+			;
+		}
+
 
 		json create_class(std::string _text)
 		{
@@ -7875,6 +8007,66 @@ grant_type=authorization_code
 				});
 		}
 
+		virtual json workflow_clear_selection(json _workflow_clear_selection_request) override
+		{
+			;
+		}
+
+		virtual json workflow_select(json _workflow_select_request) override
+		{
+			;
+		}
+
+		virtual json workflow_select_next(json _workflow_select_next_request) override
+		{
+			;
+		}
+
+		virtual json workflow_select_previous(json _workflow_select_previous_request) override
+		{
+			;
+		}
+
+		virtual json workflow_extend_selection(json _workflow_extend_selection_request) override
+		{
+			;
+		}
+
+		virtual json workflow_deselect(json _workflow_deselect_request)	override
+		{
+			;
+		}
+
+		virtual json workflow_is_selected(json _workflow_is_selected_request) override
+		{
+			;
+		}
+
+		virtual json workflow_add(json _workflow_add_request) override
+		{
+			;
+		}
+
+		virtual json workflow_remove(json _workflow_remove_request) override
+		{
+			;
+		}
+
+		virtual json workflow_move(json _workflow_move_request) override
+		{
+			;
+		}
+
+		virtual json workflow_get_matched_rules(json _workflow_get_matched_rules_request) override
+		{
+			;
+		}
+
+		virtual json workflow_apply_rule(json _workflow_apply_rule_request) override
+		{
+			;
+		}
+
 		virtual json run_command(json command_request) override
 		{
 			return corona_function("run_command", command_request,
@@ -7886,10 +8078,6 @@ grant_type=authorization_code
 		virtual json run_command_impl(json data, std::string user_name, std::string user_auth, validation_error_collection& errors) 
 		{
 
-		}
-
-		virtual json run_command_impl(std::shared_ptr<corona_server_bus_command> _command, std::string user_name, std::string user_auth, validation_error_collection& errors)
-		{
 		}
 
 		private:

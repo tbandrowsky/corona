@@ -820,12 +820,46 @@ namespace corona
 
 		void select_next()
 		{
-			;
+			bool found = false;
+			if (selection.selections.size() == 0) {
+                selection.create(chest.items.begin()->first);
+				return;
+			}
+            for (int i = 0; i < chest.items.size(); i++) {
+                auto iter = std::next(chest.items.begin(), i);
+				if (!found) {
+					if (selection.is_selected(&iter->second)) {
+						found = true;
+					}
+				}
+				else if (found && !selection.is_selected(&iter->second)) {
+					selection.create(iter->first);
+                    break;
+                }
+            }
 		}
 
 		void select_previous()
 		{
-			;
+			bool found = false;
+			if (selection.selections.size() == 0) {
+                if (chest.items.size() > 0) {
+					selection.create(std::prev(chest.items.end())->first);
+				}
+				return;
+			}
+			for (int i = chest.items.size() - 1; i >= 0; i--) {
+				auto iter = std::next(chest.items.begin(), i);
+				if (!found) {
+					if (selection.is_selected(&iter->second)) {
+						found = true;
+					}
+				}
+				else if (found && !selection.is_selected(&iter->second)) {
+					selection.create(iter->first);
+					break;
+				}
+			}
 		}
 
 		void extend(const object_reference& _item)
@@ -873,6 +907,24 @@ namespace corona
 			bool r = chest.loot(_dest);
 			selection.clear();
             return r;
+		}
+
+		void apply_production(std::string _rule_name)
+		{
+			for (auto& p : options->language)
+			{
+				if (_rule_name == p->rule_name) 
+				{
+                    if (p->compare(chest)) {
+                        p->apply(chest);
+                        if (p->command) {
+// oh, this is the part where all hell will break loose once
+// I shove some BASIC into here.
+//                            p->command->execute();
+                        }
+                    }
+				}
+			}
 		}
 
         std::vector<std::shared_ptr<workflow::production>> get_matched_productions()

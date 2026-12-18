@@ -195,6 +195,21 @@ namespace corona {
 		virtual json add_item_chest(json add_to_chest_request) = 0;
 		virtual json remove_item_chest(json remove_from_chest_request) = 0;
 		virtual json move_item_chest(json move_chest_request) = 0;
+		virtual json use_item_chest(json use_chest_request) = 0;
+
+		virtual json workflow_clear_selection(json _workflow_clear_selection_request) = 0;
+		virtual json workflow_select(json _workflow_select_request) = 0;
+		virtual json workflow_select_next(json _workflow_select_next_request) = 0;
+		virtual json workflow_select_previous(json _workflow_select_previous_request) = 0;
+		virtual json workflow_extend_selection(json _workflow_extend_selection_request) = 0;
+		virtual json workflow_deselect(json _workflow_deselect_request) = 0;
+		virtual json workflow_is_selected(json _workflow_is_selected_request) = 0;
+		virtual json workflow_add(json _workflow_add_request) = 0;
+		virtual json workflow_remove(json _workflow_remove_request) = 0;
+		virtual json workflow_move(json _workflow_move_request) = 0;
+		virtual json workflow_get_matched_rules(json _workflow_get_matched_rules_request) = 0;
+		virtual json workflow_apply_rule(json _workflow_apply_rule_request) = 0;
+
 		virtual json run_command(json command_request) = 0;
 
 		virtual json select_object(std::string _class_name, int64_t _object_id, class_permissions _permissions) = 0;

@@ -2110,8 +2110,6 @@ namespace corona
 
 			virtual void set_time(double _elapsed) = 0;
 
-			std::vector<std::shared_ptr<piece>> pieces;
-
 			// C++20 view functions - no separate storage needed
 			template<std::derived_from<piece> T>
 			auto get_pieces_of_type() const {
@@ -2137,6 +2135,12 @@ namespace corona
 			auto shots() const { return get_pieces_of_type<shot>(); }
 			auto surfaces() const { return get_pieces_of_type<surface>(); }
 
+			std::string name;
+			std::string description;
+			std::string owner;
+			std::vector<std::shared_ptr<piece>> pieces;
+			std::vector<std::string>			members;
+			game_state							state;
 
 			virtual std::shared_ptr<corona_object_interface> get_piece(object_reference& _reference, bool include_children) = 0;
 
@@ -2159,7 +2163,20 @@ namespace corona
 			{
 				corona_object::get_json(_dest);
 				json_parser jp;
-                json jpieces = jp.vector_to_jarray(pieces);
+
+                _dest.put_member("name", name);
+                _dest.put_member("description", description);
+                _dest.put_member("owner", owner);
+				json jmembers = jp.vector_to_jarray(members);
+                _dest.put_member("members", jmembers);
+
+                json jpieces = jp.create_array();
+                for (auto& p : pieces) 
+				{
+                    json jpiece = jp.create_object();
+                    p->get_json(jpiece);
+                    jpieces.push_back(jpiece);
+                }
                 _dest.put_member("pieces", jpieces);
 			}
 
@@ -2242,11 +2259,8 @@ namespace corona
 			std::shared_ptr<corona_desktop_bus_command> on_all_players_dead;
 
 			comm_bus_interface* bus;
-			std::string				name;
-			std::string				description;
 			timer					frame_timer;
 			lockable				set_locker;
-			game_state				state;
 
 			void check_all_ready();
 			void check_all_dead();

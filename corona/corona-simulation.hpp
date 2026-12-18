@@ -14,6 +14,7 @@ namespace corona
 	class simulator : public simulator_base
 	{
 		corona_database* db;
+		std::vector<corona::gaming::game> simulations;
 
 	public:
 
@@ -361,13 +362,18 @@ namespace corona
 			std::string user_name;
 			json_parser jp;
 
-			std::shared_ptr<gaming::top_down_adventure> new_game;
+			std::shared_ptr<gaming::top_down_adventure> new_game = std::make_shared<gaming::top_down_adventure>(db);
 
 			if (db->check_token(_token, user_name)) {
 
-				
+                new_game->owner = user_name;
+				new_game->name = _map.name;
+                new_game->description = _map.description;
+                new_game->members = _invitees;
+
 				std::shared_ptr<gaming::map> pmap = get_object<gaming::map>(_token, _map);
 				if (pmap) {
+					
 					if (pmap->tile_strings.size() > 0)
 					{
 						DirectX::XMVECTOR icurrent = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
@@ -395,6 +401,7 @@ namespace corona
                                         new_piece->animations = ptype->animations;
 										new_piece->mass = ptype->mass;
 										new_piece->full_health = ptype->full_health;									
+										new_game->pieces.push_back(new_piece);
 									}
 								}
 								icurrent = DirectX::XMVectorAdd(icurrent, icol);
@@ -405,12 +412,26 @@ namespace corona
 					}
 
 				}
+
+                save_object(_token, new_game);
+                new_simulation.description = new_game->description;
+                new_simulation.name = new_game->name;
+                new_simulation.reference.class_name = new_game->class_name;
+                new_simulation.reference.object_id = new_game->object_id;
 			}
+			return new_simulation;
 		}
 
-		virtual object_summary run_simulation(std::string _token, object_summary& _map)
+		virtual object_summary run_simulation(std::string _token, object_summary& _simulation)
 		{
-			
+			auto sim = get_object(_token, _simulation);
+            if (sim)
+            {
+                auto jsim = std::dynamic_pointer_cast<gaming::game>(sim);
+				if (jsim) {
+					global_job_queue->submit_job(jsim.get());
+				}
+            }
 		}
 
 		virtual object_summary join_simulation(std::string _token, object_summary& _map)

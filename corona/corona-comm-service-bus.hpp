@@ -30,6 +30,7 @@ namespace corona
 
 		std::shared_ptr<corona_database>	local_db;
 		std::shared_ptr<application>		app;
+		simulator							simulators;
 
 		std::string database_schema_filename;
 		int database_threads;
@@ -1002,6 +1003,93 @@ namespace corona
 			};
 
 		http_handler_function corona_chest_move = [this](http_action_request _request)->void {
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+			parsed_request.put_member(token_field, token);
+			//			local_db->scrub_object(parsed_request);
+			json fn_response = local_db->run_object(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_create_simulation = [this](http_action_request _request)->void {
+			json_parser jp;
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+
+			std::vector<std::string> invitees;
+            json jinvitees = parsed_request["invitees"];
+            if (jinvitees.array()) {
+                for (int i = 0; i < jinvitees.size(); i++) {
+					json jinvitee = jinvitees.get_element(i);
+                    std::string invitee = jinvitee.as_string();
+                    if (invitee.empty()) {
+                        continue;
+                    }
+                    invitees.push_back(invitee);
+                }
+            }
+
+			object_summary map_source;
+			map_source.reference.class_name = parsed_request[class_name_field].as_string();
+			map_source.reference.object_id = parsed_request[object_id_field].as_int64_t();
+			simulators.create_simulation(token, map_source, invitees);
+			json fn_response = jp.create_object();
+            fn_response.put_member_bool("success", true);
+			fn_response.put_member_bool("message", "created");
+
+			//			local_db->scrub_object(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_run_simulation = [this](http_action_request _request)->void {
+			json_parser jp;
+			json parsed_request = parse_request(_request.request);
+			if (parsed_request.error()) {
+				http_response error_response = create_response(500, parsed_request);
+				_request.send_response(500, "Parse error", parsed_request);
+				return;
+			}
+			std::string token = get_token(_request);
+
+			std::vector<std::string> invitees;
+			json jinvitees = parsed_request["invitees"];
+			if (jinvitees.array()) {
+				for (int i = 0; i < jinvitees.size(); i++) {
+					json jinvitee = jinvitees.get_element(i);
+					std::string invitee = jinvitee.as_string();
+					if (invitee.empty()) {
+						continue;
+					}
+					invitees.push_back(invitee);
+				}
+			}
+
+			object_summary map_source;
+			map_source.reference.class_name = parsed_request[class_name_field].as_string();
+			map_source.reference.object_id = parsed_request[object_id_field].as_int64_t();
+			simulators.create_simulation(token, map_source, invitees);
+			json fn_response = jp.create_object();
+			fn_response.put_member_bool("success", true);
+			fn_response.put_member_bool("message", "created");
+
+			//			local_db->scrub_object(parsed_request);
+			http_response response = create_response(200, fn_response);
+			_request.send_response(200, "Ok", fn_response);
+			};
+
+		http_handler_function corona_send_simulation_message = [this](http_action_request _request)->void {
 			json parsed_request = parse_request(_request.request);
 			if (parsed_request.error()) {
 				http_response error_response = create_response(500, parsed_request);
