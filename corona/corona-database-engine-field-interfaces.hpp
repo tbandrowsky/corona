@@ -818,48 +818,17 @@ namespace corona
 			selection.create(_item);
 		}
 
+		// TODO: select_next and select_previous
+		// are going to select NEXT and Previous 
+		// for rules.
 		void select_next()
 		{
 			bool found = false;
-			if (selection.selections.size() == 0) {
-                selection.create(chest.items.begin()->first);
-				return;
-			}
-            for (int i = 0; i < chest.items.size(); i++) {
-                auto iter = std::next(chest.items.begin(), i);
-				if (!found) {
-					if (selection.is_selected(&iter->second)) {
-						found = true;
-					}
-				}
-				else if (found && !selection.is_selected(&iter->second)) {
-					selection.create(iter->first);
-                    break;
-                }
-            }
 		}
 
 		void select_previous()
 		{
 			bool found = false;
-			if (selection.selections.size() == 0) {
-                if (chest.items.size() > 0) {
-					selection.create(std::prev(chest.items.end())->first);
-				}
-				return;
-			}
-			for (int i = chest.items.size() - 1; i >= 0; i--) {
-				auto iter = std::next(chest.items.begin(), i);
-				if (!found) {
-					if (selection.is_selected(&iter->second)) {
-						found = true;
-					}
-				}
-				else if (found && !selection.is_selected(&iter->second)) {
-					selection.create(iter->first);
-					break;
-				}
-			}
 		}
 
 		void extend(const object_reference& _item)
