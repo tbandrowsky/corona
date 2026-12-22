@@ -1999,84 +1999,98 @@ private:
 			return result;
 		}
 
-		virtual json workflow_clear_selection_impl(json _workflow_clear_selection_request) 
+		virtual json workflow_clear_selection_impl(json _workflow_clear_selection_request, std::string user_name, std::string user_auth, validation_error_collection& errors) 
 		{
 			return workflow_worker(_workflow_clear_selection_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
-				return workflow->clear_selection();
+				json result; 
+				workflow->clear_selection();
+				return result;
 			});
 		}
 
-		virtual json workflow_select_impl(json _workflow_select_request)
+		virtual json workflow_select_impl(json _workflow_select_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_select_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
-				return workflow->clear_selection();
+				json result; 
+				workflow->clear_selection();
+				return result;
 				});
 		}
 
-		virtual json workflow_select_next_impl(json _workflow_select_next_request) 
+		virtual json workflow_select_next_impl(json _workflow_select_next_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_select_next_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
-				return workflow->clear_selection();
+				json result; 
+				workflow->clear_selection();
+				return result;
 				});
 		}
 
-		virtual json workflow_select_previous_impl(json _workflow_select_previous_request) 
+		virtual json workflow_select_previous_impl(json _workflow_select_previous_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_select_previous_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
-				return workflow->clear_selection();
+				json result; 
+				workflow->clear_selection();
+				return result;
 				});
 		}
 
-		virtual json workflow_extend_selection_impl(json _workflow_extend_selection_request) 
+		virtual json workflow_extend_selection_impl(json _workflow_extend_selection_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_extend_selection_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
-				return workflow->clear_selection();
+				json result; 
+				workflow->clear_selection();
+				return result;
 				});
 		}
 
-		virtual json workflow_deselect_impl(json _workflow_deselect_request)	
+		virtual json workflow_deselect_impl(json _workflow_deselect_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_deselect_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
-				return workflow->clear_selection();
+				json result; 
+				workflow->clear_selection();
+				return result;
 				});
 		}
 
-		virtual json workflow_is_selected_impl(json _workflow_is_selected_request) 
+		virtual json workflow_is_selected_impl(json _workflow_is_selected_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_is_selected_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
-				return workflow->clear_selection();
+				json result; 
+				workflow->clear_selection();
+				return result;
 				});
 		}
 
-		virtual json workflow_add_impl(json _workflow_add_request) 
+		virtual json workflow_add_impl(json _workflow_add_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_add_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
 				return workflow->clear_selection();
 				});
 		}
 
-		virtual json workflow_remove_impl(json _workflow_remove_request)	
+		virtual json workflow_remove_impl(json _workflow_remove_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_remove_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
 				return workflow->clear_selection();
 				});
 		}
 
-		virtual json workflow_move_impl(json _workflow_move_request) 
+		virtual json workflow_move_impl(json _workflow_move_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_move_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
 				return workflow->clear_selection();
 				});
 		}
 
-		virtual json workflow_get_matched_rules_impl(json _workflow_get_matched_rules_request) 
+		virtual json workflow_get_matched_rules_impl(json _workflow_get_matched_rules_request, std::string user_name, std::string user_auth, validation_error_collection& errors)
 		{
 			return workflow_worker(_workflow_get_matched_rules_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
 				return workflow->clear_selection();
 				});
 		}
 
-		virtual json workflow_apply_rule_impl(json _workflow_apply_rule_request) 
+		virtual json workflow_apply_rule_impl(json _workflow_apply_rule_request, std::string user_name, std::string user_auth, validation_error_collection& errors) 
 		{
 			return workflow_worker(_workflow_apply_rule_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
 				return workflow->clear_selection();
@@ -8034,22 +8048,34 @@ grant_type=authorization_code
 
 		virtual json workflow_clear_selection(json _workflow_clear_selection_request) override
 		{
-			;
+			return corona_function("workflow_clear_selection", _workflow_clear_selection_request,
+				[this](json data, std::string user_name, std::string user_auth, validation_error_collection& errors) {
+					return this->workflow_clear_selection_impl(data, user_name, user_auth, errors);
+				});
 		}
 
 		virtual json workflow_select(json _workflow_select_request) override
 		{
-			;
+			return corona_function("workflow_select", _workflow_select_request,
+				[this](json data, std::string user_name, std::string user_auth, validation_error_collection& errors) {
+					return this->workflow_select_impl(data, user_name, user_auth, errors);
+				});
 		}
 
 		virtual json workflow_select_next(json _workflow_select_next_request) override
 		{
-			;
+			return corona_function("workflow_select_next", _workflow_select_next_request,
+				[this](json data, std::string user_name, std::string user_auth, validation_error_collection& errors) {
+					return this->workflow_select_next_impl(data, user_name, user_auth, errors);
+				});
 		}
 
 		virtual json workflow_select_previous(json _workflow_select_previous_request) override
 		{
-			;
+			return corona_function("workflow_select_previous", _workflow_select_previous_request,
+				[this](json data, std::string user_name, std::string user_auth, validation_error_collection& errors) {
+					return this->workflow_select_previous_impl(data, user_name, user_auth, errors);
+				});
 		}
 
 		virtual json workflow_extend_selection(json _workflow_extend_selection_request) override
