@@ -1989,73 +1989,98 @@ private:
                                 result = _workflow_function(data, workflow);
                                 if (result[success_field].as_bool()) {
                                     json save_request = create_request(user_name, auth_general, data);
-									json result = put_object(save_request);
+									result = put_object(save_request);
                                 }
                             }
                         }
 					}
 				}
             }
+			return result;
 		}
 
 		virtual json workflow_clear_selection_impl(json _workflow_clear_selection_request) 
 		{
-			;
+			return workflow_worker(_workflow_clear_selection_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+			});
 		}
 
 		virtual json workflow_select_impl(json _workflow_select_request)
 		{
-			;
+			return workflow_worker(_workflow_select_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
 		virtual json workflow_select_next_impl(json _workflow_select_next_request) 
 		{
-			;
+			return workflow_worker(_workflow_select_next_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
 		virtual json workflow_select_previous_impl(json _workflow_select_previous_request) 
 		{
-			;
+			return workflow_worker(_workflow_select_previous_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
 		virtual json workflow_extend_selection_impl(json _workflow_extend_selection_request) 
 		{
-			;
+			return workflow_worker(_workflow_extend_selection_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
 		virtual json workflow_deselect_impl(json _workflow_deselect_request)	
 		{
-			;
+			return workflow_worker(_workflow_deselect_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
 		virtual json workflow_is_selected_impl(json _workflow_is_selected_request) 
 		{
-			;
+			return workflow_worker(_workflow_is_selected_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
 		virtual json workflow_add_impl(json _workflow_add_request) 
 		{
-			;
+			return workflow_worker(_workflow_add_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
 		virtual json workflow_remove_impl(json _workflow_remove_request)	
 		{
-			;
+			return workflow_worker(_workflow_remove_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
-		virtual json workflow_move(json _workflow_move_request) 
+		virtual json workflow_move_impl(json _workflow_move_request) 
 		{
-			;
+			return workflow_worker(_workflow_move_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
-		virtual json workflow_get_matched_rules(json _workflow_get_matched_rules_request) 
+		virtual json workflow_get_matched_rules_impl(json _workflow_get_matched_rules_request) 
 		{
-			;
+			return workflow_worker(_workflow_get_matched_rules_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
-		virtual json workflow_apply_rule(json _workflow_apply_rule_request) 
+		virtual json workflow_apply_rule_impl(json _workflow_apply_rule_request) 
 		{
-			;
+			return workflow_worker(_workflow_apply_rule_request, [this](json data, std::shared_ptr<workflow_field>& workflow) {
+				return workflow->clear_selection();
+				});
 		}
 
 

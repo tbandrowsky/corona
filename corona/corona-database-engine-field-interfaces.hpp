@@ -495,6 +495,17 @@ namespace corona
 			return nullptr;
 		}
 
+		chest_item* match(std::string _class_name, std::string _item_type)
+		{
+			if (!options) return nullptr;
+            for (auto& f : items) {
+                if (f.second.item_type == _item_type && f.second.reference.class_name == _class_name) {
+                    return &f.second;
+                }
+            }
+			return nullptr;
+		}
+
 		void add_part(const chest_item& _item)
 		{
 			if (!options) return;
@@ -781,13 +792,14 @@ namespace corona
 	class workflow_field
 	{
 		chest_field		chest;
-		selection_field	selection;
+		selection_field	selected_items;
+		std::string		selected_rule;
 		std::shared_ptr<workflow_field_options_interface> options;
 
 	public:
 
 		workflow_field(std::shared_ptr<workflow_field_options_interface> _workflow_options, json _src)
-			: chest(_workflow_options->chest_options, _src), selection(_workflow_options->selection_options, _src), options(_workflow_options)
+			: chest(_workflow_options->chest_options, _src), selected_items(_workflow_options->selection_options, _src), options(_workflow_options)
 		{
 
 		} 
@@ -796,7 +808,8 @@ namespace corona
         {
 			json_parser jp;
             chest.put_json(_src);
-            selection.put_json(_src);
+            selected_items.put_json(_src);
+			selected_rule = _src["selected_rule"].as_string();
             return _src;
         }
 
@@ -804,18 +817,38 @@ namespace corona
         {
 			json_parser jp;            
 			chest.get_json(_dest);
-            selection.get_json(_dest);
+            selected_items.get_json(_dest);
+			_dest.put_member("selected_rule", selected_rule);
             return _dest;
         }
 
 		void clear_selection()
 		{
-			selection.clear();
+			selected_items.clear();
 		}
 
 		void select(const object_reference& _item)
 		{
-			selection.create(_item);
+			selected_items.create(_item);
+		}
+
+		bool select_by_rule(std::string _rule_name)
+		{
+			selected_items.clear();
+			for (auto& p : options->language)
+			{
+				if (_rule_name == p->rule_name)
+				{
+					for (auto& pitem : p->required_symbols)
+					{
+						if (chest_item* cf = chest.match(pitem.item_class, pitem.item_type)) {
+                            selected_items.extend(cf->reference);
+						}
+					}
+					return true;
+				}
+			}
+			return false;	
 		}
 
 		// TODO: select_next and select_previous
@@ -824,31 +857,57 @@ namespace corona
 		void select_next()
 		{
 			bool found = false;
+            for (auto& prod : options->language) {
+                if (found) {
+                    selected_rule = prod->rule_name;
+                    return;
+                }
+                if (prod->rule_name == selected_rule) {
+                    found = true;
+                }
+            }
+            if (!found && !options->language.empty()) {
+                selected_rule = options->language.front()->rule_name;
+                select_by_rule(selected_rule);
+            }
 		}
 
 		void select_previous()
 		{
 			bool found = false;
+            for (auto iter = options->language.rbegin(); iter != options->language.rend(); ++iter) {
+                if (found) {
+                    selected_rule = (*iter)->rule_name;
+                    return;
+                }
+                if ((*iter)->rule_name == selected_rule) {
+                    found = true;
+                }
+            }
+			if (!found && !options->language.empty()) {
+				selected_rule = options->language.front()->rule_name;
+				select_by_rule(selected_rule);
+			}
 		}
 
 		void extend(const object_reference& _item)
 		{
-			selection.extend(_item);
+			selected_items.extend(_item);
 		}
 
 		void deselect(const object_reference& _item)
 		{
-			selection.remove(_item);
+			selected_items.remove(_item);
 		}
 
 		virtual bool is_selected(chest_item* _item)
 		{
-			return selection.is_selected(_item);
+			return selected_items.is_selected(_item);
 		}
 
 		void add(const chest_item& _item)
 		{
-			selection.clear();
+			selected_items.clear();
 			chest.add_part(_item);
 		}
 
@@ -856,7 +915,7 @@ namespace corona
 		{
 			auto r = chest.remove_part(_item);
 			if (r) {
-				selection.remove(_item.reference);
+				selected_items.remove(_item.reference);
 			}
             return r;
 		}
@@ -865,7 +924,7 @@ namespace corona
 		{
 			bool r = false;
 			if (r = chest.move_part(_dest, _item)) {
-                selection.remove(_item.reference);
+                selected_items.remove(_item.reference);
                 return true;
 			}
 			return r;
@@ -874,7 +933,7 @@ namespace corona
 		bool loot(chest_field& _dest)
 		{
 			bool r = chest.loot(_dest);
-			selection.clear();
+			selected_items.clear();
             return r;
 		}
 
